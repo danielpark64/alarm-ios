@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Alarm, DayOverrides, ShiftPeriod, IOS_REP_INTERVAL_SEC, ANDROID_REP_COUNT, REP_MAX, notifSoundFor, normalizeTone, groupTone, crescendoOn } from '../../constants';
-import { getType, pad, getNextFireDate, lunarToSolarInYear, effectiveShift, effectiveTime, dayWorkFor, isOverridableAlarm, isHolidaySkipped, skipsStatutoryHoliday, overnightFrom, alarmLabel, workDateOfFire } from '../index';
+import { getType, pad, getNextFireDate, lunarToSolarDatesInYear, effectiveShift, effectiveTime, dayWorkFor, isOverridableAlarm, isHolidaySkipped, skipsStatutoryHoliday, overnightFrom, alarmLabel, workDateOfFire } from '../index';
 import { isStatutoryHoliday } from '../../constants/holidays';
 import { roleLabel } from '../workPattern';
 import { scheduleNative } from './android';
@@ -246,7 +246,7 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
     } else if (alarm.rm === 'yearly' && alarm.sd) {
       const [, sdM, sdD] = alarm.sd.split('-').map(Number);
       if (alarm.lunar) {
-        fires = ds === lunarToSolarInYear(date.getFullYear(), sdM, sdD);
+        fires = lunarToSolarDatesInYear(date.getFullYear(), sdM, sdD).includes(ds);
       } else if (sdM === 2 && sdD === 29) {
         const y = date.getFullYear();
         const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
