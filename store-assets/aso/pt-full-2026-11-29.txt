@@ -1,0 +1,40 @@
+"Estava ligado e não tocou" — é o maior medo de quem trabalha em turnos.
+O RotaWake foi feito, antes de tudo, para evitar isso.
+
+⏰ Toca com a mesma confiança do alarme do sistema
+Com a tela apagada, no silencioso, no Não perturbe ou no modo Foco, ele toca como o alarme do relógio que já vem no celular. Dá para desligar na hora, sem desbloquear, e quando você desliga um alarme, tudo o que estava agendado é cancelado — chega de "desliguei e tocou de novo". (No iPhone, com iOS 26 ou posterior.)
+(Pode não tocar se o celular estiver desligado, se o app tiver sido forçado a parar ou se um app de economia de bateria o colocar para dormir; o guia do app explica melhor.)
+
+📅 Sua escala, uma vez só — alarmes e calendário prontos sozinhos
+Informe a ordem dos seus turnos uma vez e, a partir de hoje, os alarmes de entrada e saída ficam programados e o calendário se colore com os dias de trabalho e de folga. Nada de escala num lugar e alarme em outro.
+
+🔁 Qualquer escala, do jeito que ela é
+12x36 · 24x48 · 24x72 · 6x1 · 5x2 · 4x2 · 2-2-3 · revezamento em três turnos (manhã, tarde e noite) — empilhe os blocos de turno (Manhã, Intermediário, Tarde, Dia, Noite, Folga) na ordem em que você trabalha e o ciclo se repete sozinho. Escolha entre escalas comuns para começar em segundos ou monte a sua. Ciclos simples como "a cada N dias" ou "N dias de trabalho, N de folga" também funcionam.
+
+📌 Feito para
+・Enfermagem, bombeiros, polícia, fábricas e produção, usinas de energia, ferrovias e segurança — quem trabalha em turnos
+・Quem faz plantão noturno ou de 24 horas e sempre se confunde ao pôr o alarme antes de dormir
+・Motoristas, hotelaria e aeroportos, com escalas que mudam muito
+・Quem só quer manter os alarmes repetidos bem organizados
+
+🌙 Turnos da noite que passam da meia-noite
+Um turno das 22:00 às 06:00 pertence ao dia em que começa. O alarme de saída toca na manhã seguinte, e o calendário, as exceções e as alterações de um dia ficam no dia de trabalho correto.
+
+🔄 Altere um único dia
+Trocou de turno ou tirou folga? Toque na data. Férias, meio dia e doença desligam os alarmes ou ajustam o horário. Cobertura, turno extra, horas extras e sobreaviso ligam os alarmes mesmo em dia de folga. As folgas compensatórias são contadas para você, por mês e por ano.
+
+🏠 Hoje e amanhã num relance
+Abra o app e veja na hora o turno de hoje, o de amanhã e o seu próximo alarme.
+
+🚫 Sem anúncios · Sem conta · Nada sai do seu celular
+Sem cadastro e sem login. Seus turnos e alarmes ficam guardados apenas no seu aparelho.
+
+🌗 Tema escuro e claro, tamanho de texto ajustável
+
+🌍 9 idiomas
+Português, English, 한국어, 日本語, 简体中文, 繁體中文, Español, Français, Deutsch. Escolha se a sua semana começa no domingo ou na segunda.
+
+⌚ Funciona com o seu smartwatch
+Quando o alarme toca no celular, o relógio também avisa.
+
+Se os horários irregulares fazem de cada alarme uma dor de cabeça, deixe o RotaWake cuidar dos seus alarmes e do calendário de turnos em um só lugar.

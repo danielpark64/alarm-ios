@@ -1,0 +1,40 @@
+«La tenía puesta y no sonó»: lo que más miedo da cuando trabajas a turnos.
+RotaWake se ha hecho pensando, antes que nada, en evitarlo.
+
+⏰ Suena con la misma fiabilidad que la alarma integrada
+Con la pantalla apagada, en silencio, en No molestar o en modo Concentración, suena igual que la alarma del reloj que viene con tu teléfono. Puedes apagarla al momento sin desbloquear y, cuando desactivas una alarma, se cancela todo lo programado: se acabó el «la apagué y volvió a sonar». (En iPhone, con iOS 26 o posterior.)
+(Puede no sonar si el teléfono está apagado, si se forzó el cierre de la app o si una app de ahorro de batería la duerme; la guía de la app lo explica.)
+
+📅 Tu cuadrante, una sola vez: alarmas y calendario se hacen solos
+Introduce el orden de tus turnos una vez y, desde hoy, las alarmas de entrada y salida quedan puestas y el calendario se colorea con tus días de trabajo y de descanso. Se acabó llevar el cuadrante por un lado y las alarmas por otro.
+
+🔁 Cualquier rotación, tal cual es
+Turno rotativo de mañana, tarde y noche · 4x4 · 2-2-3 (Pitman) · turnos de 12 horas · 2 días, 2 noches y 2 libres · guardias de 24 horas (24/48 y 24/72): coloca los bloques de turno (Mañana, Medio, Tarde, Día, Noche, Libre) en el orden en que trabajas y el ciclo se repite solo. Elige un turno habitual para empezar en segundos o crea el tuyo. También admite ciclos sencillos como «cada N días» o «N días de trabajo y N de descanso».
+
+📌 Pensada para
+・Enfermería, bomberos, policía, fábricas y producción, centrales eléctricas, ferrocarril y seguridad: quienes trabajan a turnos
+・Quien hace noches o guardias de 24 horas y siempre se lía al poner la alarma antes de dormir
+・Conductores, hostelería y aeropuertos, con cuadrantes que cambian a menudo
+・Cualquiera que quiera tener sus alarmas repetidas bien ordenadas
+
+🌙 Turnos de noche que cruzan la medianoche
+Un turno de 22:00 a 06:00 pertenece al día en que empieza. La alarma de salida suena a la mañana siguiente, y el calendario, las omisiones y los cambios de un día se mantienen en el día de trabajo correcto.
+
+🔄 Cambia un solo día
+¿Has cambiado un turno o te has cogido el día? Toca esa fecha. Vacaciones, medio día y baja apagan las alarmas o ajustan la hora. Cobertura, turno extra, horas extra y guardia las activan incluso en un día libre. Los días compensatorios se cuentan solos, por mes y por año.
+
+🏠 Hoy y mañana de un vistazo
+Abre la app y verás el turno de hoy y el de mañana, además de tu próxima alarma.
+
+🚫 Sin anuncios · Sin cuenta · Nada sale de tu teléfono
+Sin registro y sin inicio de sesión. Tus turnos y alarmas se guardan solo en tu dispositivo.
+
+🌗 Tema oscuro y claro, tamaño de texto ajustable
+
+🌍 9 idiomas
+Español, English, 한국어, 日本語, 简体中文, 繁體中文, Français, Deutsch, Português. Elige si tu semana empieza en domingo o en lunes.
+
+⌚ Compatible con tu reloj inteligente
+Cuando la alarma suena en el teléfono, tu reloj también te avisa.
+
+Si los horarios irregulares hacen que poner alarmas sea un fastidio, deja que RotaWake lleve juntas tus alarmas y tu calendario de turnos.
