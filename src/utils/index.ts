@@ -226,7 +226,8 @@ export function getNextFireDate(alarm: Alarm, overrides: DayOverrides = {}, now:
   const startDate = alarm.sd || today;
   // 매년(음력 포함) 알람은 1년 가까이 뒤일 수 있어 "다음 알람" 미리보기가 놓치지 않도록 넉넉히 훑는다.
   // (실제 OS 알림 예약은 별도로 14일 창만 쓰므로 여기 범위 확장은 성능에 영향 없음)
-  const searchDays = alarm.rm === 'yearly' ? 400 : 14;
+  // 매월 알람도 다음 울림이 한 달 가까이 뒤일 수 있다(14일만 보면 미리보기가 비었다).
+  const searchDays = alarm.rm === 'yearly' ? 400 : alarm.rm === 'monthly' ? 62 : 14;
   // 퇴근 알람은 어제 근무일부터 본다 — 어젯밤 야간 근무의 퇴근이 오늘 아침일 수 있다(overnightFrom).
   for (let ahead = overnightFrom(alarm); ahead <= searchDays; ahead++) {
     const cand = new Date(now);
@@ -286,13 +287,7 @@ export function getNextFireDate(alarm: Alarm, overrides: DayOverrides = {}, now:
         break;
       }
       case 'monthly': {
-        if (alarm.lastDay) {
-          const lastDayOfMonth = new Date(cand.getFullYear(), cand.getMonth()+1, 0).getDate();
-          fires = cand.getDate() === lastDayOfMonth;
-        } else {
-          const sdDay = alarm.sd ? parseInt(alarm.sd.split('-')[2]) : 1;
-          fires = cand.getDate() === sdDay;
-        }
+        fires = monthlyFiresOn(alarm, cand);
         break;
       }
       case 'yearly': {
@@ -358,14 +353,7 @@ export function alarmsForDate(alarms: Alarm[], dateStr: string, includeSkipped =
       const r = resolveSegment(a.pattern, a.sd, dateStr);
       return !!r && !r.segment.isRest;
     }
-    if (a.rm === 'monthly') {
-      if (a.lastDay) {
-        const lastDayOfMonth = new Date(date.getFullYear(), date.getMonth()+1, 0).getDate();
-        return date.getDate() === lastDayOfMonth;
-      }
-      const sdDay = a.sd ? parseInt(a.sd.split('-')[2]) : 1;
-      return date.getDate() === sdDay;
-    }
+    if (a.rm === 'monthly') return monthlyFiresOn(a, date);
     if (a.rm === 'yearly') {
       if (!a.sd) return false;
       const [, sdM, sdD] = a.sd.split('-').map(Number);
@@ -559,6 +547,16 @@ export function lunarShortText(dateStr: string): string {
   if (!cal.setSolarDate(y, m, d)) return '';
   const { month, day, intercalation } = cal.getLunarCalendar();
   return `${intercalation ? '윤' : ''}${month}.${day}`;
+}
+
+// 매월 반복 — 이 날 울리는가(판정 단일 진입점: getNextFireDate·달력·core 예약이 모두 이것만 쓴다).
+// 그 달에 N일이 없으면(31일→30일까지인 달, 29~31일→2월) 그 달의 마지막 날에 울린다(2026-11-29 사용자 결정, 세이람과 같음).
+// lastDay(매월 말일) 옵션은 그대로 — 매달 마지막 날.
+export function monthlyFiresOn(alarm: Pick<Alarm, 'sd' | 'lastDay'>, date: Date): boolean {
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  if (alarm.lastDay) return date.getDate() === last;
+  const sdDay = alarm.sd ? parseInt(alarm.sd.split('-')[2]) : 1;
+  return date.getDate() === Math.min(sdDay, last);
 }
 
 // 매년 반복(음력 기준) 알람용 — solarYear 안에서 그 음력 월/일에 해당하는 양력 날짜(YYYY-MM-DD)를 전부(0~2개) 이른 순으로.
