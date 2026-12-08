@@ -641,11 +641,22 @@ grep -vE '^\s*(//|\*)' "$N" 2>/dev/null | grep -q 'readSibling(' \
   && { fail "sayramShareNative가 아직 readSibling(query)으로 매번 세이람을 부름"; } \
   || { grep -q 'if (needsPull(' "$N" 2>/dev/null && ok "" || fail "pullToInbox 앞에 needsPull 확인이 없음"; }
 
-# ⑦ 홍보 배너의 세이람 설치 확인은 실행 때 한 번만 — 앞으로 올 때마다 확인하지 않는다.
-printf "  배너가 세이람 설치를 실행 때 한 번만 확인하는지 ... "
+# ⑦ 세이람 설치 확인(공유용)은 실행 때 한 번만 — 앞으로 올 때마다 확인하지 않는다.
+printf "  세이람 설치를 실행 때 한 번만 확인하는지 ... "
 grep -q 'installedCache' "$N" 2>/dev/null \
-  && ! grep -q 'AppState' "$ROOT/src/components/Home/PromoBanner.tsx" 2>/dev/null \
-  && ok "" || { fail "sayramInstalled 결과를 기억하지 않거나 PromoBanner가 AppState마다 다시 확인함"; }
+  && ok "" || { fail "sayramInstalled 결과를 기억하지 않음"; }
+
+# ⑧ 홍보 배너는 공용 묶음(@susu/common) PromoBanner 하나만(2026-12-08) — 로컬 배너로 되돌리거나 언어 게이트를 다시 넣지 않는다.
+#    규칙(본부/규칙/홍보-배너.md): 9개 언어 전부에 배너, 깔린 앱도 숨기지 않음(12-06), 후원은 한국어+Android만(묶음이 판정).
+printf "  알람 탭 배너가 @susu/common PromoBanner(9개 언어)인지 ... "
+_AT="$ROOT/src/components/Home/AlarmsTab.tsx"
+grep -qE "import \{[^}]*PromoBanner[^}]*\} from '@susu/common'" "$_AT" 2>/dev/null \
+  && grep -q 'appId="alarmapp"' "$_AT" \
+  && ! grep -qE "lang === 'ko' && <PromoBanner" "$_AT" \
+  && ! grep -q "from './PromoBanner'" "$_AT" \
+  && [ ! -f "$ROOT/src/components/Home/PromoBanner.tsx" ] && [ ! -f "$ROOT/src/utils/promoSlides.ts" ] \
+  && grep -q '"@susu/common"' "$ROOT/package.json" \
+  && ok "" || { fail "AlarmsTab이 공용 PromoBanner를 안 쓰거나, 한국어 게이트·로컬 배너(PromoBanner.tsx·promoSlides.ts)가 남아 있음"; }
 
 # ── iOS 26+ AlarmKit(2026-11-21) — 허용되면 모든 알람이 AlarmKit만(11-28부터 진동만도), 거부·iOS 26 미만은 기존 Expo 그대로 ──
 # ① AlarmKit 경로에선 Expo 메인 알림·보조(rep) 알림을 걸지 않는다 — 둘 다 걸면 같은 알람이 두 번 울린다.

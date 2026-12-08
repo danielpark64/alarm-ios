@@ -1,17 +1,23 @@
-// 홍보 배너 슬라이드 — 세이람이 이미 깔려 있으면 세이람 소개를 숨김(2026-10-18), iOS는 후원 없음(2026-10-23)·세이람은 App Store 링크(2026-10-27)
+// 홍보 배너 슬라이드 — 공용 묶음(@susu/common getPromoSlides)을 교대알람(appId 'alarmapp') 값으로 확인한다(2026-12-08).
+// 규칙(본부/규칙/홍보-배너.md): 9개 언어 전부, 자기 앱(교대알람) 소개 없음, 깔린 앱도 숨기지 않음(12-06),
+// 후원은 한국어+Android만 — iOS엔 후원 절대 없음(App Store 3.1.1).
 module.exports = (U, M) => {
   const P = M.promoSlides;
-  check('promoSlides 모듈이 있다', !!P);
+  check('공용 promoSlides 모듈이 있다(@susu/common)', !!P);
   if (!P) return;
-  const k = (o) => P.promoSlideKeys(o).join(',');
-  check('Android·세이람 없음 → susu·sayram·coffee', k({ platform: 'android', hasSayram: false }) === 'susu,sayram,coffee', k({ platform: 'android', hasSayram: false }));
-  check('Android·세이람 있음 → susu·coffee', k({ platform: 'android', hasSayram: true }) === 'susu,coffee', k({ platform: 'android', hasSayram: true }));
-  // iOS는 계좌 후원(coffee)을 보이면 안 된다 — App Store 3.1.1(개발자 팁은 인앱결제만). 후원 자리에는 수수여행 채널
-  // 세이람 App Store 출시(2026-10)로 iOS도 세이람이 안 깔려 있으면 세이람 소개를 보인다
-  check('iOS·세이람 없음 → susu·sayram·travel(후원 없음)', k({ platform: 'ios', hasSayram: false }) === 'susu,sayram,travel', k({ platform: 'ios', hasSayram: false }));
-  check('iOS·세이람 있음 → susu·travel(후원 없음)', k({ platform: 'ios', hasSayram: true }) === 'susu,travel', k({ platform: 'ios', hasSayram: true }));
-  check('세이람 링크 — Android는 Play', P.sayramStoreUrl && P.sayramStoreUrl('android') === P.SAYRAM_PLAY_URL);
-  check('세이람 링크 — iOS는 App Store', P.sayramStoreUrl && P.sayramStoreUrl('ios') === 'https://apps.apple.com/app/id6825225042');
+  const k = (platform, lang) => P.getPromoSlides({ appId: 'alarmapp', platform, lang }).map(s => s.key).join(',');
+  const LANGS = ['ko', 'en', 'ja', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'pt'];
+  check('Android·한국어 → 수수뮤직·세이람·사진첩·수수여행·후원', k('android', 'ko') === 'susu,sayram,albummory,travel,coffee', k('android', 'ko'));
+  for (const l of LANGS.filter(l => l !== 'ko')) {
+    check(`Android·${l} → 후원 없이 수수뮤직·세이람·사진첩·수수여행`, k('android', l) === 'susu,sayram,albummory,travel', k('android', l));
+  }
+  for (const l of LANGS) {
+    check(`iOS·${l} → 수수뮤직·세이람·사진첩·수수여행(후원 없음)`, k('ios', l) === 'susu,sayram,albummory,travel', k('ios', l));
+  }
+  for (const l of LANGS) for (const pf of ['ios', 'android']) {
+    const slides = P.getPromoSlides({ appId: 'alarmapp', platform: pf, lang: l });
+    check(`${pf}·${l} 슬라이드 제목·부제가 비지 않음`, slides.every(s => s.title && s.sub));
+    check(`${pf}·${l} 교대알람 자기 소개 없음`, !slides.some(s => s.key === 'alarmapp'));
+  }
   check('수수여행 주소', P.SUSU_TRAVEL_URL === 'https://www.youtube.com/@susu_travel');
-  check('세이람 Play 주소', P.SAYRAM_PLAY_URL === 'https://play.google.com/store/apps/details?id=com.danielpark.sayram');
 };

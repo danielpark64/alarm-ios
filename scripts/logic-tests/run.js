@@ -3,17 +3,19 @@
 const ts = require('typescript'); const fs = require('fs'); const path = require('path'); const os = require('os');
 const ROOT = path.resolve(__dirname, '../..');
 const OUT = fs.mkdtempSync(path.join(os.tmpdir(), 'alarm-logic-'));
-function emit(rel) {
+function emit(rel, outRel = rel) {
   const src = fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
-  const out = path.join(OUT, rel.replace(/\.tsx?$/, '.js'));
+  const out = path.join(OUT, outRel.replace(/\.tsx?$/, '.js'));
   fs.mkdirSync(path.dirname(out), { recursive: true }); fs.writeFileSync(out, js);
 }
 for (const f of fs.readdirSync(path.join(ROOT, 'src/constants'))) if (/\.ts$/.test(f)) emit('src/constants/' + f);
 emit('src/utils/index.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/sayramShare.ts'))) emit('src/utils/sayramShare.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/iosWidget.ts'))) emit('src/utils/iosWidget.ts');
-if (fs.existsSync(path.join(ROOT, 'src/utils/promoSlides.ts'))) emit('src/utils/promoSlides.ts');
+// 홍보 슬라이드는 공용 묶음(@susu/common) 것을 교대알람 값으로 확인한다(2026-12-08 로컬 promoSlides.ts 삭제)
+const SUSU_PROMO = 'node_modules/@susu/common/src/promo/promoSlides.ts';
+if (fs.existsSync(path.join(ROOT, SUSU_PROMO))) emit(SUSU_PROMO, 'susu-common/promo/promoSlides.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/calendarZoom.ts'))) emit('src/utils/calendarZoom.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/alarmkitRoute.ts'))) emit('src/utils/alarmkitRoute.ts');
 for (const f of ['monthScroll', 'shiftShareLink', 'alarmScreenAsk', 'alarmResponse', 'appUpdate', 'ringCard', 'snoozeCheck']) if (fs.existsSync(path.join(ROOT, `src/utils/${f}.ts`))) emit(`src/utils/${f}.ts`);
@@ -38,7 +40,7 @@ global.withNow = (iso, fn) => {
 };
 const opt = rel => { const p = path.join(OUT, rel); return fs.existsSync(p) ? require(p) : null; };
 // 테스트가 직접 들여다볼 모듈들(없으면 null)
-const M = { holidays: opt('src/constants/holidays.js'), solarTerms: opt('src/constants/solarTerms.js'), translate: opt('src/i18n/translate.js'), lang: I18N, constants: opt('src/constants/index.js'), presets: opt('src/constants/shiftPresets.js'), sayramShare: opt('src/utils/sayramShare.js'), iosWidget: opt('src/utils/iosWidget.js'), promoSlides: opt('src/utils/promoSlides.js'), calendarZoom: opt('src/utils/calendarZoom.js'), alarmkitRoute: opt('src/utils/alarmkitRoute.js'), monthScroll: opt('src/utils/monthScroll.js'), shiftShareLink: opt('src/utils/shiftShareLink.js'), alarmScreenAsk: opt('src/utils/alarmScreenAsk.js'), alarmResponse: opt('src/utils/alarmResponse.js'), appUpdate: opt('src/utils/appUpdate.js'), ringCard: opt('src/utils/ringCard.js'), snoozeCheck: opt('src/utils/snoozeCheck.js'), appInfo: opt('src/constants/appInfo.js') };
+const M = { holidays: opt('src/constants/holidays.js'), solarTerms: opt('src/constants/solarTerms.js'), translate: opt('src/i18n/translate.js'), lang: I18N, constants: opt('src/constants/index.js'), presets: opt('src/constants/shiftPresets.js'), sayramShare: opt('src/utils/sayramShare.js'), iosWidget: opt('src/utils/iosWidget.js'), promoSlides: opt('susu-common/promo/promoSlides.js'), calendarZoom: opt('src/utils/calendarZoom.js'), alarmkitRoute: opt('src/utils/alarmkitRoute.js'), monthScroll: opt('src/utils/monthScroll.js'), shiftShareLink: opt('src/utils/shiftShareLink.js'), alarmScreenAsk: opt('src/utils/alarmScreenAsk.js'), alarmResponse: opt('src/utils/alarmResponse.js'), appUpdate: opt('src/utils/appUpdate.js'), ringCard: opt('src/utils/ringCard.js'), snoozeCheck: opt('src/utils/snoozeCheck.js'), appInfo: opt('src/constants/appInfo.js') };
 for (const f of fs.readdirSync(__dirname).filter(f => /\.test\.js$/.test(f)).sort()) { setLang('ko'); require(path.join(__dirname, f))(U, M); }
 try { fs.rmSync(OUT, { recursive: true, force: true }); } catch {}
 console.log(`logic-tests: ${pass} 통과 / ${fail} 실패`);
