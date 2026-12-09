@@ -6,7 +6,7 @@ import { Alarm, notifSoundFor, IOS_REP_INTERVAL_SEC } from '../constants';
 import { requestNotificationPermission, registerNotificationCategories, rescheduleAll, refreshRepsOnly, cancelExpoGroupReps, cancelRepSeries, dismissPresentedAlarm } from '../utils/notifications';
 import { notificationPermissionGranted, openNotificationSettings } from '../utils/alarmScreenNative';
 import { responseAction } from '../utils/alarmResponse';
-import { repGroupKeyForRing } from '../utils/repGuard';
+import { repGroupKeysForStop, repCancelDueBy, stopRingIds } from '../utils/repGuard';
 import { getAlarmDefaults } from './useAlarmDefaults';
 import { getDayOverridesCache } from '../utils/dayOverrideStore';
 import { todayStr, workDateOfFire } from '../utils';
@@ -71,20 +71,31 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   // 네이티브 경로로 끈 알람의 후속 처리 — Expo +1/+2분 재알림 취소 + '한 번' 알람 자동 비활성화.
   // 인앱 팝업(stopRinging)과 네이티브 알림 버튼/커버 화면(alarmStopped 이벤트·consumeLastStopped)
   // 어느 경로로 꺼도 같은 뒷정리를 거치게 한곳에 모은다.
-  // 네이티브로 울린 알람(baseAlarmId)의 Expo 보조 알림 묶음 키 — 본문(HH:MM)이 아니라 알람 목록에서 찾는다(12-09).
+  // 네이티브로 울린 알람들의 Expo 보조 알림 묶음 키 — 본문(HH:MM)이 아니라 알람 목록에서 찾는다(12-09).
   // 본문은 하루 근무 변경 날 바꾼 시각이라 원래 시각 키(grp_{원래 시}_{원래 분})와 다를 수 있다. 앱이 막 열린 때(consumeLast*)는 목록 로드를 기다린다.
-  const ringGroupKey = async (baseAlarmId: number | undefined) => {
-    if (baseAlarmId == null || baseAlarmId < 0) return null;
+  // ids: 지금 울림 + 그 울림 동안 덮어쓰인 울림들(네이티브 baseAlarmIds, verify-fix WARN-A) — 같은 분 일반+로테이션에서 로테이션이 덮어써도
+  // 일반 알람의 grp 보조를 지운다(repGroupKeysForStop).
+  const ringGroupKeys = async (ids: number[]) => {
+    if (!ids.length) return [];
     await waitAlarmsLoaded();
-    return repGroupKeyForRing(alarmsRef.current, baseAlarmId);
+    return repGroupKeysForStop(alarmsRef.current, ids);
   };
-  const afterNativeStop = async (baseAlarmId: number | undefined) => {
-    const gkey = await ringGroupKey(baseAlarmId);
-    await cancelExpoGroupReps(gkey);
-    // 끈 알람의 지난 알림이 알림 줄에 쌓이지 않게(1.6.2) — 같은 시각 묶음·이 알람의 표시된 알림만 지운다
-    await dismissPresentedAlarm({ groupKey: gkey, alarmIds: baseAlarmId != null && baseAlarmId >= 0 ? [baseAlarmId] : [] });
-    if (baseAlarmId != null && baseAlarmId >= 0) {
-      const a = alarmsRef.current.find(x => x.id === baseAlarmId);
+  // 이번 회차 보조만 지운다(verify-fix WARN-B) — stoppedAt은 네이티브가 끈 시각(기록이 없으면 지금).
+  // 시작 재예약 뒤에 돌아도 방금 건 다음 회차 보조는 남는다(repCancelDueBy).
+  const cancelStopReps = async (ids: number[], stoppedAt?: number) => {
+    const keys = await ringGroupKeys(ids);
+    const due = repCancelDueBy(typeof stoppedAt === 'number' && stoppedAt > 0 ? stoppedAt : Date.now());
+    for (const k of keys) await cancelExpoGroupReps(k, due);
+    return keys;
+  };
+  const afterNativeStop = async (ids: number[], stoppedAt?: number) => {
+    const keys = await cancelStopReps(ids, stoppedAt);
+    // 끈 알람의 지난 알림이 알림 줄에 쌓이지 않게(1.6.2) — 같은 시각 묶음·이 알람들의 표시된 알림만 지운다
+    if (keys.length) for (const k of keys) await dismissPresentedAlarm({ groupKey: k, alarmIds: ids });
+    else await dismissPresentedAlarm({ groupKey: null, alarmIds: ids });
+    // '한 번' 알람 자동 비활성화 — 덮어쓰인 울림도 함께 꺼진 것이다(끄기 한 번으로 둘 다 멈췄다)
+    for (const id of ids) {
+      const a = alarmsRef.current.find(x => x.id === id);
       if (a?.rm === 'once' && a.active) await updateAlarmRef.current(a.id, { active: false });
     }
   };
@@ -312,17 +323,17 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     });
     // 네이티브 알림의 "끄기" 버튼(워치 포함)·커버 화면으로 끈 경우 — JS 팝업을 거치지 않아
     // Expo rep 취소가 빠졌던 경로. AlarmService.notifyStopped가 보내준다.
-    const stopped = DeviceEventEmitter.addListener('alarmStopped', async (e: { body?: string; baseAlarmId?: number }) => {
+    const stopped = DeviceEventEmitter.addListener('alarmStopped', async (e: { body?: string; baseAlarmId?: number; baseAlarmIds?: number[] }) => {
       lastRescheduleKeyRef.current = null;
       setRinging(prev => (prev?.source === 'native' ? null : prev));
-      await afterNativeStop(e.baseAlarmId);
+      await afterNativeStop(stopRingIds(e));
     });
     // "5분 후 다시"(1.6.3) — 커버 화면처럼 JS를 거치지 않은 스누즈도 Expo +1/+2분 보조 알림을 지우고 울림 모달을 닫는다.
     // 끄기 뒷정리(afterNativeStop)와 달리 '한 번' 알람을 끄지 않는다 — 끄면 스누즈 재알림이 비활성 게이트에 막힌다.
-    const snoozed = DeviceEventEmitter.addListener('alarmSnoozed', async (e: { body?: string; baseAlarmId?: number }) => {
+    const snoozed = DeviceEventEmitter.addListener('alarmSnoozed', async (e: { body?: string; baseAlarmId?: number; baseAlarmIds?: number[] }) => {
       lastRescheduleKeyRef.current = null;
       setRinging(prev => (prev?.source === 'native' ? null : prev));
-      await cancelExpoGroupReps(await ringGroupKey(e.baseAlarmId));
+      await cancelStopReps(stopRingIds(e));
     });
     return () => { sub.remove(); stopped.remove(); snoozed.remove(); };
   }, []);
@@ -342,12 +353,13 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
         // 기록을 읽어(한 번 읽으면 지워짐) 같은 뒷정리를 한다.
         if (AlarmModule?.consumeLastStopped) {
           const last = await AlarmModule.consumeLastStopped();
-          if (last) await afterNativeStop(last.baseAlarmId);
+          // 끈 시각(last.at)으로 이번 회차만 — 이 처리는 시작 재예약 뒤에 돌 수 있다(WARN-B)
+          if (last) await afterNativeStop(stopRingIds(last), last.at);
         }
         // 커버 화면 "5분 후 다시"도 앱이 죽어 있으면 alarmSnoozed를 못 받는다 — 마지막 스누즈 기록으로 Expo +1/+2분 보조 알림을 지운다(1.6.3)
         if (AlarmModule?.consumeLastSnoozed) {
           const lastSnz = await AlarmModule.consumeLastSnoozed();
-          if (lastSnz) await cancelExpoGroupReps(await ringGroupKey(lastSnz.baseAlarmId));
+          if (lastSnz) await cancelStopReps(stopRingIds(lastSnz), lastSnz.at);
         }
       }
     };
@@ -375,7 +387,7 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     if (ringing?.source === 'native') {
       // stopAlarm → ACTION_STOP → notifyStopped가 alarmStopped도 보내지만, 여기서 바로 처리해도
       // 취소는 멱등이고 '한 번' 비활성화는 active 검사로 한 번만 적용된다.
-      await afterNativeStop(ringing.baseAlarmId);
+      await afterNativeStop(stopRingIds({ baseAlarmId: ringing.baseAlarmId }));
     } else if (ringing?.groupKey) {
       await cancelRepSeries(`grp_${ringing.groupKey}`);
     } else if (ringing?.alarmId != null) {
@@ -391,7 +403,7 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   const snoozeRinging = async () => {
     if (ringing?.source === 'native') {
       if (AlarmModule) AlarmModule.snoozeAlarm(ringing.alarmId ?? -1, ringing.title, ringing.body, getAlarmDefaults().volume);
-      await cancelExpoGroupReps(await ringGroupKey(ringing.baseAlarmId));
+      await cancelStopReps(stopRingIds({ baseAlarmId: ringing.baseAlarmId }));
       setRinging(null);
       return;
     }

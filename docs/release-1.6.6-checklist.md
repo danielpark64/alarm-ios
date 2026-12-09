@@ -8,9 +8,9 @@
 | 항목 | 값 |
 |---|---|
 | 버전 | 1.6.6 (app.json·iOS MARKETING_VERSION·Android versionName) |
-| Android | versionCode **24** (12-09 밤 하루 근무 변경 날 울림 문구 고침(고친버그 86) 반영 뒤 다시 빌드, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc23은 47 남은 한계 판( 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc22는 검사반 W1~W4 판( 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
-| iOS | 빌드 **30** (`npm run testflight` [직접] — 고친버그 86 포함. 24~29도 TestFlight에 있으나 제출은 30으로. 29는 47 남은 한계 판). 미니에 30을 Release 개발 서명으로 직접 설치 [직접] |
-| AAB | `~/Desktop/교대알람-1.6.6-vc24.aab` (vc23 파일 지움 [직접]). 아래 "하루 근무 변경 날 울림 문구" 참고. (vc23 때: vc22 파일 지움. 아래 "47 남은 한계 고침" 참고. (vc22 때: 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
+| Android | versionCode **25** (12-09 밤 verify-fix WARN-A·B — 덮어쓰인 울림 끄기 뒷정리·이번 회차만 취소 — 반영, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc24는 하루 근무 변경 날 울림 문구 고침(고친버그 86) 판( 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc23은 47 남은 한계 판( 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc22는 검사반 W1~W4 판( 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
+| iOS | 빌드 **31** (`npm run testflight` [직접] — WARN-A·B JS 고침 포함, 제출은 31로. 30은 고친버그 86 판. 24~29도 TestFlight에 있음. 29는 47 남은 한계 판). 미니에 30을 Release 개발 서명으로 직접 설치 [직접] |
+| AAB | `~/Desktop/교대알람-1.6.6-vc25.aab` (vc24 파일 지움 [직접]). 아래 "끄기 뒷정리 WARN-A·B" 참고. (vc24 때: vc23 파일 지움. 아래 "하루 근무 변경 날 울림 문구" 참고. (vc23 때: vc22 파일 지움. 아래 "47 남은 한계 고침" 참고. (vc22 때: 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
 | 스토어 상태(12-09 조회) | Play production 1.6.4 vc17 completed, App Store 1.6.5 READY_FOR_SALE — **두 스토어 모두 심사 중인 판 없음** [직접] |
 
 ## 1.6.6에 든 것
@@ -149,6 +149,29 @@ iOS 미니(1.6.6(28) Release 개발 서명 설치): 무음 '한 번' 테스트 �
 
 iOS 미니(1.6.6(30) Release 개발 서명): `testOverride=2`(원래 22:56 → 20:56) — 앱 머리 "다음 · 오늘 20:56", AlarmKit 배너는 제목만(교대알람 / 🚇 테스트 알람) — `166-vc24-미니-변경날-예약후.png`·`166-vc24-미니-변경날-울림.png`. [X]로 끈 뒤 `clearTestAlarms` → 대기 알림 0 [직접].
 원상복구: 32·노트 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 변경 지움, 대기 예약 0 [직접]. 시험 전 맨 앞: 32 교대알람, 노트 설정 앱(세이람 울림 없음).
+
+## 끄기 뒷정리 — 덮어쓰인 울림·이번 회차만 (12-09 밤, verify-fix가 91f79ed에서 찾은 WARN-A·B) — vc25·iOS 31
+
+| 칸 | 내용 |
+|---|---|
+| WARN-A 증상 | 같은 분에 일반 알람이 먼저 울리고 로테이션 알람이 덮어쓴 뒤 끄면 일반 알람의 Expo 보조(grp_{시}_{분}_rep1/2)가 남아 1~2분 뒤 울림(91f79ed 회귀 — 묶음 키를 지금 울림 baseAlarmId로만 찾음, 로테이션이면 null) |
+| WARN-A 고침 | AlarmService가 울리는 중 덮어쓴 앞 울림을 `overriddenRings`에 적고, 끄기·스누즈 때 함께 끈 기록(markStopped)·JS에 `baseAlarmIds`(이벤트 배열·prefs 쉼표)로 넘김. JS `stopRingIds` → `repGroupKeysForStop`(지금 + 덮어쓰인 알람의 묶음 전부, 로테이션·모르는 id 빠짐) → `cancelExpoGroupReps` → 단일 진입점 `cancelRepSeries`. '한 번' 알람 자동 끄기도 덮어쓰인 것까지. 하루 근무 변경으로 같은 분이 된 두 묶음(원래 22:10→20:10 + 20:10)도 둘 다 지움 [logic] |
+| 기기에서 더 찾은 것 | 32 첫 시험(고치기 전 빌드)에서 Expo 보조는 지워졌지만 **로테이션의 네이티브 +1분 보조가 다시 울림** — 알림 [끄기] PendingIntent가 `FLAG_IMMUTABLE`만(같은 requestCode)이라 처음 울린 알람의 alarmId가 굳어, ACTION_STOP의 `cancelReps(버튼 id)`가 덮어쓴 지금 울림의 네이티브 보조를 못 지움(예전부터 덮어쓰기 때만 있던 문제) [직접 — 21:13·21:14 재울림 확인] → 끄기·스누즈가 버튼 id·`currentRinging.alarmId`·덮어쓴 앞 울림 id 모두 `cancelReps`, 버튼 인텐트에 `FLAG_UPDATE_CURRENT` |
+| WARN-B 증상 | 앱이 꺼진 채 끈 뒤 3분 안에 앱을 열면 `consumeLastStopped`/`consumeLastSnoozed` 취소가 시작 재예약 뒤에 돌아 방금 건 다음 회차 보조를 지움 |
+| WARN-B 고침 | 취소를 "이번 회차" 칸으로만 — `cancelRepSeries(idBase, dueBy)`가 예약 목록에서 `repGuard.repSlotsToCancel`로 dueBy(끈 시각 + 2×60초 + 5초, `repCancelDueBy`) 안에 울릴 칸만 지움(예약 시각을 모르면 예전처럼 지움, 목록을 못 읽으면 전부). 끈 시각은 네이티브 기록(`at`)을 consumeLast*가 넘김, 실시간 이벤트·인앱은 지금. 순서 대기를 바꾸지 않아 isStaleGen 경쟁 없음. iOS·응답 리스너 경로는 dueBy 없이 그대로 |
+| 문서 | 프로젝트 CLAUDE.md 다국어 절·`docs/i18n-conventions.md` — `{time}` 시작은 이제 표시 규칙(본문을 읽는 코드 없음 [직접 grep]) |
+| TDD | logic `rep-stop-cleanup.test.js` 28건(같은 분 일반+로테이션·다른 시각 안 건드림·일반+일반 같은 묶음·근무 변경 날 두 묶음·id 목록 읽기·이번 회차/다음 회차·trigger 모양) 먼저 레드(5) → 정적 ⑪-3(덮어쓴 울림 기록·끄기/스누즈 처리·id 목록·consume 시각·repGroupKeysForStop·dueBy) 먼저 레드 → 고침 → 기기에서 찾은 것 3항목 추가 레드 → 고침. 최종 정적 **124/0**·logic **785/0**·i18n 누락 없음·tsc 기존 1건 [직접] |
+
+기기 시험 vc25(무음 — appops VIBRATE ignore·SYSTEM_ALERT_WINDOW deny, 앱은 뒤로 닫고 설정 앱 앞 = 폰 사용 중) [직접]:
+| 시험 | 32(RF9R3049REV) | 노트(R3CM909QRGK) |
+|---|---|---|
+| ① 같은 분 일반(`testWeekly=2`)+로테이션(`testShift=2`) 울림 → 알림 [끄기] | 고치기 전 빌드: 9001 "초번 출근"(로테이션이 덮어씀), 끈 뒤 Expo 보조(21:13·21:14) 지워짐, 그러나 네이티브 보조가 21:13·21:14 다시 울림 ✗ → 고친 vc25: ✓ 1/1 — 21:19 울림(로테이션이 덮어씀), 끈 직후 오늘 네이티브·Expo 보조 0, 21:21까지 울림·알림 0 | ✓ 1/1 — 반대 순서(일반이 덮어씀) 21:30, 끈 뒤 오늘 보조 0, 21:32까지 울림·알림 0 |
+| ② 앱을 뒤로 닫은 채 끈 뒤 1분 안에 앱 열기(`testWeekly=2`) | ✓ 1/1 — 끈 직후·앱 연 뒤(10초) 모두 다음 회차(12/16 21:24·21:25) Expo 보조 그대로(vc24 기록은 "끈 순간 내일 보조 지워짐") | 축약 |
+| ③ 근무 변경 날(`testOverride=2`) | ✓ 1/1 — 본문 "21:25 알람"(바꾼 시각), 끈 뒤 오늘 보조 0·내일(23:26·23:27) 보조 그대로, 21:27까지 울림 0 | 축약 |
+| 기기 스위트(vc25) | **126/0** | **126/0** |
+| crash 버퍼 | 0 | 0 |
+
+원상복구: 32·노트 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 변경 지움, 대기 예약 0 [직접]. 시험 전 맨 앞: 32·노트 런처(세이람 울림 없음).
 
 ## 기기별
 

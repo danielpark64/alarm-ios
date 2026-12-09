@@ -42,12 +42,19 @@ class AlarmService : Service() {
             ACTION_STOP -> {
                 // 끈 시각을 적어 둔다(고친버그 47) — 끄는 순간 +1/+2분 보조 슬롯이 이미 발화해 울림 요청이 뒤따라 오면 isStaleRing이 버린다
                 markStopped(alarmId, currentRinging)
-                cancelReps(alarmId)
+                // 이 울림 동안 덮어쓴 앞 울림들도 함께 끈다(verify-fix WARN-A, 12-09) — 같은 분 일반+로테이션에서 로테이션이 덮어써도
+                // 일반 알람의 네이티브 보조·늦은 울림을 막고, JS에 그 id들을 넘겨 grp 보조(Expo)까지 지우게 한다
+                val overridden = overriddenRings.toList(); overriddenRings.clear()
+                for (o in overridden) markStopped(o.alarmId, o)
+                // 네이티브 +1/+2분 보조는 버튼 인텐트 id·지금 울림·덮어쓴 앞 울림 모두(32 기기 시험 12-09 — 버튼 인텐트 id만 보면
+                // 덮어쓴 지금 울림의 보조가 남아 1분 뒤 다시 울렸다)
+                val ringIds = (listOf(alarmId, currentRinging?.alarmId ?: -1) + overridden.map { it.alarmId }).filter { it >= 0 }.distinct()
+                ringIds.forEach { cancelReps(it) }
                 stopRinging()
                 cancelPendingRingLaunch()
                 cancelCoverRelaunch()
                 cancelKeepFront()
-                notifyStopped(currentRinging)
+                notifyStopped(currentRinging, overridden)
                 currentRinging = null
                 onRingingEnded()
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -72,7 +79,12 @@ class AlarmService : Service() {
                 val tone      = intent.getStringExtra("tone") ?: ringingTone
                 val crescendo = if (intent.hasExtra("crescendo")) intent.getBooleanExtra("crescendo", false) else ringingCrescendo
                 markStopped(alarmId, cur) // 미룬 울림의 늦은 보조 슬롯도 버린다(스누즈 재알림은 5분 뒤 시각이라 울린다)
-                cancelReps(alarmId)
+                // 덮어쓴 앞 울림들은 미루지 않고 끈다(WARN-A) — 스누즈 재알림은 지금 울림 하나만. 보조는 JS가 baseAlarmIds로 지운다
+                val overridden = overriddenRings.toList(); overriddenRings.clear()
+                for (o in overridden) markStopped(o.alarmId, o)
+                // 네이티브 보조는 버튼 인텐트 id·지금 울림·덮어쓴 앞 울림 모두(끄기와 같은 이유)
+                val ringIds = (listOf(alarmId, cur?.alarmId ?: -1) + overridden.map { it.alarmId }).filter { it >= 0 }.distinct()
+                ringIds.forEach { cancelReps(it) }
                 stopRinging()
                 cancelPendingRingLaunch()
                 cancelCoverRelaunch()
@@ -83,8 +95,9 @@ class AlarmService : Service() {
                 currentRinging = null
                 onRingingEnded()
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                scheduleSnooze(title, body, soundOn, vibOn, volume, tone, crescendo, baseAlarmId, workDate, fireAt)
-                emitSnoozed(body, baseAlarmId)
+                val otherIds = overridden.map { it.baseAlarmId }.filter { it >= 0 }
+                scheduleSnooze(title, body, soundOn, vibOn, volume, tone, crescendo, baseAlarmId, workDate, fireAt, otherIds)
+                emitSnoozed(body, baseAlarmId, otherIds)
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
@@ -140,6 +153,10 @@ class AlarmService : Service() {
 
         startForeground(NOTIFICATION_ID, buildNotification(title, body, alarmId, soundOn, vibOn, volume, tone, crescendo))
         startRinging(soundOn, vibOn, volume, tone, crescendo)
+        // 울리는 중 다른 알람이 와서 덮어쓰면 앞 울림을 적어 둔다(verify-fix WARN-A) — 앞 울림의 notifyStopped는 따로 안 가므로
+        // 끌 때(ACTION_STOP·SNOOZE) 함께 처리한다. 같은 알람의 다시 울림은 적지 않는다. 울리는 것이 없으면 새 울림 묶음 시작.
+        if (cur == null) overriddenRings.clear()
+        else if (cur.alarmId != alarmId && overriddenRings.none { it.alarmId == cur.alarmId }) overriddenRings.add(cur)
         currentRinging = RingingInfo(title, body, alarmId, baseAlarmId, soundOn, vibOn, volume, workDate, fireAt)
         emitRingingEvent(title, body, alarmId, baseAlarmId, workDate)
         bringRingingActivityToFront(title, alarmId)
@@ -452,12 +469,15 @@ class AlarmService : Service() {
      * JS는 baseAlarmId로 알람을 찾아 보조 알림 묶음 키를 만든다(repGuard.repGroupKeyForRing) — 본문은 그날 실제 시각 문구라(하루 근무 변경 날은
      * 바꾼 시각, 12-09) 키를 만드는 데 쓰지 않는다. body는 기록 유무 표시·호환용으로만 함께 남긴다.
      */
-    private fun notifyStopped(info: RingingInfo?) {
+    private fun notifyStopped(info: RingingInfo?, overridden: List<RingingInfo> = emptyList()) {
         if (info == null) return
+        // 덮어쓰인 앞 울림들의 알람 id(WARN-A) — JS stopRingIds가 지금 울림 id와 합쳐 그 전부의 grp 보조를 지운다
+        val otherIds = overridden.map { it.baseAlarmId }.filter { it >= 0 }
         try {
             getSharedPreferences(PREFS_STOPPED, Context.MODE_PRIVATE).edit()
                 .putString("body", info.body)
                 .putInt("baseAlarmId", info.baseAlarmId)
+                .putString("baseAlarmIds", otherIds.joinToString(","))
                 .putLong("at", System.currentTimeMillis())
                 .apply()
         } catch (e: Exception) { e.printStackTrace() }
@@ -468,6 +488,7 @@ class AlarmService : Service() {
             val params = Arguments.createMap().apply {
                 putString("body", info.body)
                 putInt("baseAlarmId", info.baseAlarmId)
+                putArray("baseAlarmIds", Arguments.createArray().apply { otherIds.forEach { pushInt(it) } })
             }
             reactContext.emitDeviceEvent("alarmStopped", params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -496,7 +517,7 @@ class AlarmService : Service() {
 
     // 스누즈했다고 JS에 알림(1.6.3) — Expo +1/+2분 보조 알림 취소·울림 모달 닫기. 커버 화면의 "5분 후 다시"는 JS를 거치지 않아
     // 이 이벤트가 유일한 통로다(JS snoozeRinging 경로는 직접도 지운다 — 취소는 멱등). 앱이 죽어 있으면 못 받는다(끄기 경로와 같은 한계).
-    private fun emitSnoozed(body: String, baseAlarmId: Int) {
+    private fun emitSnoozed(body: String, baseAlarmId: Int, otherIds: List<Int> = emptyList()) {
         if (getSystemService(UserManager::class.java)?.isUserUnlocked == false) return
         try {
             val reactContext = (applicationContext as? ReactApplication)
@@ -504,6 +525,7 @@ class AlarmService : Service() {
             val params = Arguments.createMap().apply {
                 putString("body", body)
                 putInt("baseAlarmId", baseAlarmId)
+                putArray("baseAlarmIds", Arguments.createArray().apply { otherIds.forEach { pushInt(it) } }) // 덮어쓴 앞 울림들(WARN-A)
             }
             reactContext.emitDeviceEvent("alarmSnoozed", params)
         } catch (e: Exception) { e.printStackTrace() }
@@ -598,7 +620,7 @@ class AlarmService : Service() {
     //  3) "마지막 스누즈"(PREFS_SNOOZED)도 남겨, 앱이 죽어 있어 alarmSnoozed를 못 받았으면 시작 때 Expo 보조 알림을 지운다.
     // alarmId extra는 넣지 않는다(-1 → 보조 울림·주간 재예약 없음).
     private fun scheduleSnooze(title: String, body: String, soundOn: Boolean, vibOn: Boolean, volume: Float, tone: String, crescendo: Boolean,
-                               baseAlarmId: Int, workDate: String, fireAt: Long) {
+                               baseAlarmId: Int, workDate: String, fireAt: Long, otherIds: List<Int> = emptyList()) {
         android.util.Log.d("AlarmService", "snooze ${SNOOZE_MINUTES}min base=$baseAlarmId wdate=$workDate fireAt=$fireAt soundOn=$soundOn vibOn=$vibOn")
         val triggerAt = System.currentTimeMillis() + SNOOZE_MINUTES * 60 * 1000L
         val intent = Intent(this, AlarmReceiver::class.java).apply {
@@ -632,6 +654,7 @@ class AlarmService : Service() {
             getSharedPreferences(PREFS_SNOOZED, Context.MODE_PRIVATE).edit()
                 .putString("body", body)
                 .putInt("baseAlarmId", baseAlarmId)
+                .putString("baseAlarmIds", otherIds.joinToString(","))
                 .putLong("at", System.currentTimeMillis())
                 .apply()
         } catch (e: Exception) { e.printStackTrace() }
@@ -643,6 +666,7 @@ class AlarmService : Service() {
         cancelCoverRelaunch()
         cancelKeepFront()
         currentRinging = null
+        overriddenRings.clear()
         onRingingEnded()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
@@ -680,7 +704,8 @@ class AlarmService : Service() {
                 action = ACTION_STOP
                 putExtra("alarmId", alarmId)
             },
-            PendingIntent.FLAG_IMMUTABLE
+            // UPDATE_CURRENT — 같은 requestCode라 없으면 처음 울린 알람의 alarmId가 굳는다(덮어쓴 울림을 끌 때 엉뚱한 id, 12-09)
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val snoozePi = PendingIntent.getService(
             this, 11,
@@ -694,7 +719,8 @@ class AlarmService : Service() {
                 putExtra("tone", tone)
                 putExtra("crescendo", crescendo)
             },
-            PendingIntent.FLAG_IMMUTABLE
+            // UPDATE_CURRENT — 같은 requestCode라 없으면 처음 울린 알람의 alarmId가 굳는다(덮어쓴 울림을 끌 때 엉뚱한 id, 12-09)
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val openPi = PendingIntent.getActivity(
             this, 12,
@@ -754,6 +780,8 @@ class AlarmService : Service() {
         const val SNOOZE_MINUTES = 5
         val WORK_DATE_RE = Regex("""\d{4}-\d{2}-\d{2}""")
         @Volatile var currentRinging: RingingInfo? = null
+        /** 이 울림 동안 덮어쓴 앞 울림들(verify-fix WARN-A, 12-09) — 끌 때 함께 끄고 JS에 id를 넘긴다. onStartCommand(메인 스레드)에서만 쓴다 */
+        val overriddenRings = mutableListOf<RingingInfo>()
         // 지금 울리는 알람의 소리 — JS snoozeAlarm(extra 없음) 경로의 스누즈 재알림이 같은 소리를 쓰게
         @Volatile var ringingTone: String = AlarmTones.DEFAULT
         @Volatile var ringingCrescendo: Boolean = false

@@ -8,7 +8,7 @@ import { scheduleNative } from './android';
 import { weekdaySlotId, mainNativeId } from './alarmIds';
 import { isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
-import { groupRepPlan, repSlots, ringTimeOn, ringBody } from '../repGuard';
+import { groupRepPlan, repSlots, ringTimeOn, ringBody, repSlotsToCancel, scheduledTriggerAt } from '../repGuard';
 import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly } from './alarmkit';
 import { getAlarmDefaults } from '../../hooks/useAlarmDefaults';
 // ⚠️ 이 파일엔 지역 변수 t(시각 객체)가 있어 번역 함수는 tr로 가져온다
@@ -296,7 +296,17 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
 // 예외 하나(검사반 W1, 12-09): Android 네이티브 AlarmService가 메인 울림 중·폰 사용 중일 때 "울릴 차례인 한 칸"(grp_{시}_{분}_rep{i})만
 // 직접 지운다(scheduleExpoRepGuard 주석) — 묶음 전체를 지우는 길은 여전히 이 함수뿐이다.
 // (1.6.4에 index.ts에서 옮겨 옴 — 예약 scheduleRepSeries와 짝으로 두고, notifications/snooze.ts가 순환 import 없이 쓰게. index.ts가 다시 내보낸다)
-export async function cancelRepSeries(idBase: string) {
+// dueBy(12-09 verify-fix WARN-B): 주면 그 시각까지 울릴 칸(이번 회차)만 지운다 — 판정은 repGuard.repSlotsToCancel.
+// Android 네이티브 끄기 뒷정리 전용. 앱이 꺼진 채 끈 기록을 시작 재예약 뒤에 처리해도 방금 건 다음 회차 보조를 지우지 않는다.
+export async function cancelRepSeries(idBase: string, dueBy?: number) {
+  if (dueBy != null) {
+    try {
+      const all = await Notifications.getAllScheduledNotificationsAsync();
+      const ids = repSlotsToCancel(all.map(n => ({ identifier: n.identifier, at: scheduledTriggerAt(n.trigger) })), idBase, dueBy);
+      await Promise.all(ids.map(id => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
+      return;
+    } catch {} // 목록을 못 읽으면 예전처럼 전부 지운다(끈 뒤 울리는 쪽보다 덜 울리는 쪽)
+  }
   await Promise.all(
     Array.from({ length: REP_MAX }, (_, i) =>
       Notifications.cancelScheduledNotificationAsync(`${idBase}_rep${i + 1}`).catch(() => {})),

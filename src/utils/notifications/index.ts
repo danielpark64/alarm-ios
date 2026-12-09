@@ -61,9 +61,10 @@ export { cancelRepSeries };
 
 // 네이티브로 울린 알람을 끄거나 미룰 때 그 묶음의 Expo 보조 알림 취소 — 묶음 키는 울린 알람 id로 찾는다(repGuard.repGroupKeyForRing).
 // 예전엔 본문 맨 앞 HH:MM을 파싱했는데, 그래서 하루 근무 변경 날에도 본문을 원래 시각으로 둬야 했다(12-09 고침).
-export async function cancelExpoGroupReps(groupKey: string | null | undefined) {
+// dueBy: 끈 시각 기준 이번 회차 칸만(repGuard.repCancelDueBy, 12-09 WARN-B) — 없으면 묶음 전부.
+export async function cancelExpoGroupReps(groupKey: string | null | undefined, dueBy?: number) {
   if (!groupKey) return;
-  await cancelRepSeries(`grp_${groupKey}`);
+  await cancelRepSeries(`grp_${groupKey}`, dueBy);
 }
 
 // 끈 알람의 표시된(알림 줄에 떠 있는) Expo 알림 지우기 — 1.6.2, 울림 화면에서 끈 지난 알람 알림이 알림 줄에 계속 쌓였다.

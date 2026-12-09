@@ -45,7 +45,8 @@ Expo만 취소하고 AlarmManager를 빠뜨리면 알람이 비활성화해도 �
 - 모듈 최상위 상수 라벨은 `N('…')` 표식 + 표시할 때 `t(x.label)`. 값이 끼는 문구는 `t('{n}일', { n })` — 템플릿 보간 금지.
 - 문구를 추가했으면 `node scripts/i18n-keys.js`(키 재추출) → 8개 사전(`src/i18n/locales/*.ts`)에 번역 추가 →
   `node scripts/i18n-keys.js --check`가 "누락 없음"이어야 한다(정적 체크 ㉒).
-- 알림 본문 키는 `{time}`으로 시작해야 한다(네이티브 끄기 경로가 본문 맨 앞 HH:MM을 읽는다).
+- 알림 본문 키는 `{time}`으로 시작한다 — 이제 본문을 읽는 코드는 없다(12-09부터 끄기 경로는 울린 알람 id `baseAlarmId`·덮어쓰인 울림 id `baseAlarmIds`로
+  묶음 키를 찾는다, `repGuard.repGroupKeysForStop`). 남겨 두는 이유는 표시 규칙: 알림 줄·워치에서 9개 언어 모두 시각이 맨 앞(정적 ㉒·logic ring-body가 지킨다).
 - **한국 전용 기능**(법정공휴일 건너뛰기·휴일근무 집계·음력·24절기·후원 배너)은 언어가 한국어일 때만 동작한다
   (`isKoreanLocale`, 게이트는 `holidays.getHoliday` 한 곳). ⚠️ 언어 판정이 틀리면 알람 동작이 바뀐다 —
   기기 언어는 네이티브 값을 먼저 읽고(`setSystemLocaleProvider`), 언어 설정이 없는 기존 설치는 'ko'로 고정한다(정적 체크 ㉕).

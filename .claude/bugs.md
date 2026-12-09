@@ -1,5 +1,19 @@
 # 버그 이력
 
+## 2026-12-09 · [중간] 덮어쓰인 울림을 끄면 보조 알림이 남아 다시 울림(verify-fix WARN-A·B, 고친버그 86 후속·47 관련)
+**증상**: ① 같은 분에 일반 알람이 먼저 울리고 로테이션 알람이 덮어쓴 뒤 끄면 일반 알람의 Expo 보조(grp_*_rep1/2)가 1~2분 뒤 울림(91f79ed 회귀).
+② 32 기기 시험에서 더 찾음: 같은 상황에서 덮어쓴 로테이션 알람의 **네이티브** +1/+2분 보조도 다시 울림(예전부터 — 덮어쓰기 때만).
+③ 앱이 꺼진 채 끈 뒤 3분 안에 앱을 열면 다음 회차 Expo 보조가 지워짐(덜 울림 — 다음 재예약까지 예비 빔).
+**원인**: ① 끄기 뒷정리가 지금 울림 baseAlarmId 하나로만 묶음 키를 찾음(로테이션 → null). AlarmService는 덮어쓸 때 앞 울림의 notifyStopped를 안 보냄.
+② 알림 [끄기] PendingIntent가 `FLAG_IMMUTABLE`만 + 같은 requestCode → 처음 울린 알람의 alarmId가 굳어 ACTION_STOP의 cancelReps가 엉뚱한 id.
+③ `waitAlarmsLoaded`는 시작 재예약 뒤에 풀려, consumeLast* 취소가 방금 건 다음 회차 칸(같은 식별자)을 지움.
+**수정**: ① `AlarmService.overriddenRings` → 끄기·스누즈 때 markStopped·cancelReps, JS엔 `baseAlarmIds` → `repGuard.stopRingIds`·`repGroupKeysForStop`.
+② 끄기·스누즈가 버튼 id·`currentRinging.alarmId`·덮어쓴 id 모두 cancelReps, 버튼 인텐트 `FLAG_UPDATE_CURRENT`.
+③ `cancelRepSeries(idBase, dueBy)` — `repSlotsToCancel`로 끈 시각 + 125초 안에 울릴 칸만(`repCancelDueBy`), 끈 시각은 네이티브 기록 `at`.
+**재발 방지**: logic `rep-stop-cleanup.test.js`, 정적 ⑪-3. 기기 32·노트(덮어쓰기 양쪽 순서)·32 다음 회차 유지·근무 변경 날.
+**같은 패턴 주의**: "울리는 중 새 울림이 덮어쓰는" 서비스는 앞 울림의 뒷정리를 잃기 쉽다 — 덮어쓸 때 적어 두고 끌 때 함께. 고정 requestCode + IMMUTABLE PendingIntent는 extras가 굳는다(세이람 확인 필요).
+파일: `AlarmService.kt`, `AlarmModule.kt`, `src/utils/repGuard.ts`, `src/utils/notifications/{core,index}.ts`, `src/hooks/useAlarmNotifications.ts`.
+
 ## 2026-12-09 · [낮음·문구] 하루 근무 변경 날 Android 울림 알림·보조 알림 본문이 원래 시각(고친버그 86)
 **증상**: 22:10 출근을 오늘만 20:10으로 바꾼 날, 20:10에 울리는 Android 상시 알림(9001)·워치·+1/+2분 Expo 보조 알림 본문이 "22:10 알람".
 **원인**: 끄기·스누즈 뒷정리(`cancelExpoGroupReps`·`afterNativeStop`·alarmSnoozed·consumeLast*·인앱 끄기/스누즈)가 네이티브 본문 맨 앞 HH:MM으로

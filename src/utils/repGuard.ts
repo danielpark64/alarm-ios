@@ -7,6 +7,7 @@
 // 보조 알림의 예약 시각·repIndex·alarmIds가 맞는 grp_* 칸만. 시각과 알람 id를 함께 보므로 같은 분에 다른 묶음 알람이 울려도 남의 칸을 안 지운다.
 // ⚠️ expoRepBelongsToRing은 android AlarmService.expoRepMatchesRing(Kotlin)과 같은 규칙이어야 한다(정적 체크 W1).
 import type { Alarm, DayOverrides } from '../constants';
+import { ANDROID_REP_COUNT } from '../constants';
 import { getNextFireDate, dayWorkFor, pad } from './index';
 import { t } from '../i18n/translate';
 
@@ -40,6 +41,61 @@ export function repGroupKeyForRing(alarms: Alarm[], baseAlarmId: number | null |
   const a = alarms.find(x => x.id === baseAlarmId);
   if (!a || a.rm === 'pattern') return null;
   return groupKeyOf(a);
+}
+
+// ── 끄기 뒷정리 — 덮어쓰인 울림과 이번 회차(12-09 verify-fix WARN-A·B) ──
+// A: AlarmService는 울리는 중 새 울림이 오면 currentRinging을 덮어쓴다(같은 분 일반+로테이션, 근무 변경으로 같은 분이 된 두 묶음).
+//    지금 울림의 id만 보면 덮어쓰인 일반 알람의 grp 보조가 남아 1~2분 뒤 울린다 → 네이티브가 덮어쓴 알람 id들(baseAlarmIds)을 함께 넘기고 그 전부의 묶음을 지운다.
+// B: 앱이 꺼진 채 끈 기록(consumeLast*)은 시작 재예약 뒤에 처리될 수 있다 — 그때 묶음 전체를 지우면 방금 건 다음 회차 보조까지 지운다
+//    → 끈 시각 기준 "이번 회차" 칸(repCancelDueBy 안에 울릴 칸)만 지운다. 이번 울림의 보조는 울린 시각 +1/+2분이고 울린 시각 ≤ 끈 시각이다.
+
+/** 네이티브 끄기·스누즈 기록 → 처리할 알람 id(지금 울림 먼저, 덮어쓰인 것들). baseAlarmIds는 배열(이벤트) 또는 쉼표 문자열(prefs) */
+export function stopRingIds(rec: { baseAlarmId?: number | null; baseAlarmIds?: unknown } | null | undefined): number[] {
+  if (!rec) return [];
+  const raw = rec.baseAlarmIds;
+  const more = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  const out: number[] = [];
+  for (const v of [rec.baseAlarmId, ...more]) {
+    const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
+    if (Number.isInteger(n) && n >= 0 && !out.includes(n)) out.push(n);
+  }
+  return out;
+}
+
+/** 끈 울림들(지금 + 덮어쓰인 것)의 Expo 보조 묶음 키 — 중복 없이. 로테이션·모르는 id는 빠진다(repGroupKeyForRing) */
+export function repGroupKeysForStop(alarms: Alarm[], ids: (number | null | undefined)[]): string[] {
+  const keys: string[] = [];
+  for (const id of ids) {
+    const k = repGroupKeyForRing(alarms, id);
+    if (k && !keys.includes(k)) keys.push(k);
+  }
+  return keys;
+}
+
+/** 이번 회차 보조 칸의 마지막 예약 시각 한도 — 끈 시각 + Android 보조 수 × 60초 + 여유 5초(다음 회차는 몇 시간 뒤라 안 걸린다) */
+export function repCancelDueBy(stoppedAt: number): number {
+  return stoppedAt + ANDROID_REP_COUNT * ANDROID_REP_INTERVAL_MS + 5_000;
+}
+
+/** Expo 예약 알림 trigger의 예약 시각(ms) — SDK·플랫폼마다 value/date/timestamp. 모르면 null */
+export function scheduledTriggerAt(trigger: any): number | null {
+  if (!trigger || typeof trigger !== 'object') return null;
+  for (const v of [trigger.value, trigger.date, trigger.timestamp]) {
+    if (typeof v === 'number' && Number.isFinite(v)) return v;
+    if (v instanceof Date && Number.isFinite(v.getTime())) return v.getTime();
+  }
+  return null;
+}
+
+/**
+ * 지울 보조 칸 — `${idBase}_rep{n}`만. dueBy가 있으면 그 시각까지 울릴 칸(이번 회차)만, 예약 시각을 모르면 지운다(예전처럼).
+ * core.ts cancelRepSeries(단일 진입점)가 dueBy를 받을 때 이것으로 고른다.
+ */
+export function repSlotsToCancel(scheduled: { identifier: string; at: number | null }[], idBase: string, dueBy?: number): string[] {
+  const re = new RegExp(`^${idBase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}_rep\\d+$`);
+  return scheduled
+    .filter(n => re.test(n.identifier) && (dueBy == null || n.at == null || n.at <= dueBy))
+    .map(n => n.identifier);
 }
 
 /** 같은 시각 묶음의 보조 알림 계획 — 식별자 바탕(grp_{원래 시}_{원래 분}), 기준 울림 시각(묶음에서 가장 가까운 실제 발화), 알람 id들 */

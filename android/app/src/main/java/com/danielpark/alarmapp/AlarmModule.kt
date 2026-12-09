@@ -209,6 +209,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         val body = prefs.getString("body", null)
         val at = prefs.getLong("at", 0L)
         val baseAlarmId = prefs.getInt("baseAlarmId", -1)
+        // 덮어쓴 앞 울림들의 알람 id(쉼표, verify-fix WARN-A)·끈 시각 — JS가 이번 회차 보조만 지운다(WARN-B)
+        val baseAlarmIds = prefs.getString("baseAlarmIds", "") ?: ""
         if (body != null) prefs.edit().clear().apply()
         if (body == null || System.currentTimeMillis() - at > 3 * 60 * 1000L) {
             promise.resolve(null)
@@ -217,6 +219,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(Arguments.createMap().apply {
             putString("body", body)
             putInt("baseAlarmId", baseAlarmId)
+            putString("baseAlarmIds", baseAlarmIds)
+            putDouble("at", at.toDouble())
         })
     }
 
@@ -227,6 +231,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         val body = prefs.getString("body", null)
         val at = prefs.getLong("at", 0L)
         val baseAlarmId = prefs.getInt("baseAlarmId", -1)
+        // 덮어쓴 앞 울림들의 알람 id(쉼표, verify-fix WARN-A)·끈 시각 — JS가 이번 회차 보조만 지운다(WARN-B)
+        val baseAlarmIds = prefs.getString("baseAlarmIds", "") ?: ""
         if (body != null) prefs.edit().clear().apply()
         if (body == null || System.currentTimeMillis() - at > 3 * 60 * 1000L) {
             promise.resolve(null)
@@ -235,6 +241,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(Arguments.createMap().apply {
             putString("body", body)
             putInt("baseAlarmId", baseAlarmId)
+            putString("baseAlarmIds", baseAlarmIds)
+            putDouble("at", at.toDouble())
         })
     }
 

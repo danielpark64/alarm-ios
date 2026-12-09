@@ -575,7 +575,7 @@ _IK=$(cd "$ROOT" && node scripts/i18n-keys.js --check 2>&1)
 if echo "$_IK" | grep -q "누락 없음"; then ok "$(echo "$_IK" | tail -1)"; else fail "사전에 문제"; echo "$_IK" | head -12; fi
 
 # ㉓ 한국 전용 기능 게이트 — 공휴일 표는 한국어일 때만(getHoliday). 이 게이트가 빠지면 해외 사용자의 출근 알람이
-#    한국 공휴일에 조용히 안 울린다. 알림 본문 키는 {time}으로 시작해야 네이티브 끄기 경로가 시각을 읽는다.
+#    한국 공휴일에 조용히 안 울린다. 알림 본문 키는 {time}으로 시작한다(표시 규칙 — 12-09부터 끄기 경로는 본문을 읽지 않고 알람 id로 묶음을 찾는다).
 printf "  한국 공휴일 게이트(isKoreanLocale) + 알림 본문 키 ... "
 grep -A3 "export const getHoliday" "$ROOT/src/constants/holidays.ts" 2>/dev/null | grep -q "isKoreanLocale()" \
   && grep -q "'{time} 알람'" "$ROOT/src/utils/notifications/core.ts" 2>/dev/null \
@@ -987,7 +987,7 @@ done
 [ -z "$_OV" ] && ok "" || fail "앱 이름이 아님 —$_OV"
 
 # ⑩ 어느 앱 알람인지(1.6.2, 세이람 1.2.3과 같은 모양) — 울림 화면(JS·커버)에 앱 아이콘+이름, 울리는 중 상시 알림 제목에 앱 이름.
-#    앱 이름은 NativeStrings(appName) ← widgetSync.saveNativeStrings 경로. 알림 본문은 {time}으로 시작해야 하므로 제목만 바꾼다.
+#    앱 이름은 NativeStrings(appName) ← widgetSync.saveNativeStrings 경로. 알림 본문은 {time}으로 시작하는 표시 규칙이라 제목만 바꾼다.
 printf "  1.6.2: 울림 화면·상시 알림에 앱 이름 ... "
 _AN=""
 grep -q "t('교대알람')" "$ROOT/src/components/AlarmRinging.tsx" || _AN="$_AN JS울림화면"
@@ -1116,7 +1116,8 @@ awk '/private fun scheduleSnooze/,/^    }$/' "$_AS" | grep -q 'putExtra("fireAt"
 grep -q 'getBooleanExtra("isSnooze"' "$NATIVE_DIR/AlarmReceiver.kt" || _SC="$_SC 스누즈울릴때기록안지움"
 [ "$(grep -c 'putExtra("fireAt"' "$NATIVE_DIR/AlarmReceiver.kt")" -ge 2 ] || _SC="$_SC 수신기가발화시각안넘김(울림·보조)"
 grep -q "fun consumeLastSnoozed" "$NATIVE_DIR/AlarmModule.kt" || _SC="$_SC consumeLastSnoozed없음"
-grep -A2 "consumeLastSnoozed()" "$ROOT/src/hooks/useAlarmNotifications.ts" | grep -q "cancelExpoGroupReps(" || _SC="$_SC 시작때스누즈보조알림안지움"
+# 12-09 WARN-A·B: 뒷정리는 cancelStopReps(덮어쓰인 울림 포함·이번 회차만 → cancelExpoGroupReps)를 거친다
+grep -A2 "consumeLastSnoozed()" "$ROOT/src/hooks/useAlarmNotifications.ts" | grep -qE "cancelExpoGroupReps\(|cancelStopReps\(" || _SC="$_SC 시작때스누즈보조알림안지움"
 grep -q "keepOnceForSnooze(" "$ROOT/src/hooks/useAlarms.ts" || _SC="$_SC 한번알람자동끄기가스누즈무시"
 awk '/q.clearTestAlarms != null/,/return;/' "$ROOT/app/index.tsx" | grep -q "cancelSnooze(" || _SC="$_SC clearTestAlarms가스누즈안지움"
 grep -q "매 rescheduleAll이 지우는 대상" "$_AS" && _SC="$_SC AlarmService옛주석"
@@ -1271,7 +1272,7 @@ grep -rn "groupKeyFromBody" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB groupKeyFro
 grep -rnE "match\(/\^\(\\\\d\{2\}\):\(\\\\d\{2\}\)/\)" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB 본문시각정규식남음"
 grep -qE "export async function cancelExpoGroupReps\(groupKey" "$ROOT/src/utils/notifications/index.ts" || _RB="$_RB cancelExpoGroupReps가본문받음"
 grep -nE "cancelExpoGroupReps\([^)]*body" "$_UANF" >/dev/null && _RB="$_RB 뒷정리가본문넘김"
-grep -q "repGroupKeyForRing(" "$_UANF" || _RB="$_RB 뒷정리가알람id로키안찾음"
+grep -qE "repGroupKeyForRing\(|repGroupKeysForStop\(" "$_UANF" || _RB="$_RB 뒷정리가알람id로키안찾음"
 grep -q "export function repGroupKeyForRing" "$ROOT/src/utils/repGuard.ts" || _RB="$_RB repGroupKeyForRing없음"
 _DL=$(awk '/^export async function scheduleAlarmTriggers/,/^}$/' "$_CORE")
 echo "$_DL" | grep -q "ringBody(ringTimeOn(" || _RB="$_RB 날짜예약본문이그날시각아님"
@@ -1279,6 +1280,34 @@ echo "$_DL" | grep -E "scheduleNative\(mainNativeId" | grep -q "dayBody" || _RB=
 awk '/^export async function scheduleGroupReps/,/^}$/' "$_CORE" | grep -q "ringBody(.*next" || _RB="$_RB 보조본문이원래시각"
 grep -q "cancelExpoGroupReps가 이걸 파싱" "$NATIVE_DIR/AlarmService.kt" && _RB="$_RB AlarmService옛주석"
 [ -z "$_RB" ] && ok "" || fail "하루 근무 변경 울림 문구 —$_RB"
+
+# ⑪-3 12-09 verify-fix WARN-A·B — 끄기 뒷정리가 덮어쓰인 울림·이번 회차만
+#    A: AlarmService가 울리는 중 새 울림으로 currentRinging을 덮어쓰면, 끌 때 덮어쓰인 알람의 묶음 보조(grp)가 남아 1~2분 뒤 울렸다
+#       (같은 분 일반+로테이션). 덮어쓴 울림을 기록(overriddenRings)해 끌 때 네이티브 보조·끈 기록을 함께 처리하고,
+#       JS엔 baseAlarmIds로 함께 넘겨 repGroupKeysForStop이 그 전부의 묶음을 지운다.
+#    B: 앱이 꺼진 채 끈 뒤 3분 안에 열면 consumeLastStopped 취소가 시작 재예약 뒤에 돌아 다음 회차 보조를 지웠다
+#       → 취소를 이번 회차(repCancelDueBy) 칸으로만(cancelRepSeries의 dueBy — 단일 진입점 유지).
+printf "  WARN-A·B 끄기 뒷정리(덮어쓰인 울림·이번 회차만) ... "
+_OV=""; _AMD="$NATIVE_DIR/AlarmModule.kt"
+grep -q "overriddenRings" "$_ASV" || _OV="$_OV 덮어쓴울림기록없음"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "overriddenRings" || _OV="$_OV 끄기가덮어쓴울림안지움"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "overriddenRings" || _OV="$_OV 스누즈가덮어쓴울림안지움"
+awk '/private fun notifyStopped/,/^    }$/' "$_ASV" | grep -q '"baseAlarmIds"' || _OV="$_OV 끄기기록에id목록없음"
+awk '/private fun emitSnoozed/,/^    }$/' "$_ASV" | grep -q '"baseAlarmIds"' || _OV="$_OV 스누즈이벤트에id목록없음"
+awk '/fun consumeLastStopped/,/^    }$/' "$_AMD" | grep -q '"baseAlarmIds"' || _OV="$_OV consumeLastStopped목록없음"
+awk '/fun consumeLastStopped/,/^    }$/' "$_AMD" | grep -q 'putDouble("at"' || _OV="$_OV consumeLastStopped시각없음"
+awk '/fun consumeLastSnoozed/,/^    }$/' "$_AMD" | grep -q 'putDouble("at"' || _OV="$_OV consumeLastSnoozed시각없음"
+grep -q "repGroupKeysForStop(" "$_UANF" || _OV="$_OV 뒷정리가목록으로키안찾음"
+grep -q "stopRingIds(" "$_UANF" || _OV="$_OV 뒷정리가id목록안읽음"
+grep -q "repCancelDueBy(" "$_UANF" || _OV="$_OV 이번회차한정없음"
+grep -qE "export async function cancelRepSeries\(idBase: string, dueBy" "$_CORE" || _OV="$_OV cancelRepSeries에dueBy없음"
+awk '/^export async function cancelRepSeries/,/^}$/' "$_CORE" | grep -q "repSlotsToCancel(" || _OV="$_OV dueBy판정이repGuard아님"
+# 32 기기 시험(12-09)에서 찾음: 알림 [끄기] PendingIntent가 FLAG_IMMUTABLE만이라 처음 울린 알람의 alarmId가 굳어, 덮어쓴 지금 울림의
+#   네이티브 +1/+2분 보조가 안 지워져 1분 뒤 다시 울렸다 → 끄기·스누즈는 지금 울림(currentRinging)의 alarmId로도 cancelReps, 버튼 인텐트는 UPDATE_CURRENT
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -qE "cancelReps\((currentRinging|cur)[?!]*\.alarmId|ringIds" || _OV="$_OV 끄기가지금울림네이티브보조안지움"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -qE "cancelReps\((currentRinging|cur)[?!]*\.alarmId|ringIds" || _OV="$_OV 스누즈가지금울림네이티브보조안지움"
+[ "$(awk '/private fun buildNotification/,/val openPi/' "$_ASV" | grep -c 'FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT')" -ge 2 ] || _OV="$_OV 끄기버튼인텐트가처음id로굳음"
+[ -z "$_OV" ] && ok "" || fail "끄기 뒷정리 —$_OV"
 
 # ⑫ 12-09 검사반 W2·W3 — 늦은 울림 거르기 보강
 #    W2: 끈 기록은 짧게(3분)만 쓴다. 시계를 뒤로 돌려 끈 시각보다 지금이 앞이면 기록을 무시한다(정상 울림을 버리지 않게).
