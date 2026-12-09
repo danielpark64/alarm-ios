@@ -26,7 +26,7 @@ Trocou de turno ou tirou folga? Toque na data. Férias, meio dia e doença desli
 🏠 Hoje e amanhã num relance
 Abra o app e veja na hora o turno de hoje, o de amanhã e o seu próximo alarme.
 
-🚫 Sem anúncios · Sem conta · Nada sai do seu celular
+🔒 Sem conta · Nada sai do seu celular
 Sem cadastro e sem login. Seus turnos e alarmes ficam guardados apenas no seu aparelho.
 
 🌗 Tema escuro e claro, tamanho de texto ajustável

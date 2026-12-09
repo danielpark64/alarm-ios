@@ -26,7 +26,7 @@ Un poste échangé ou un jour posé ? Touchez la date. Congé, demi-journée et 
 🏠 Aujourd'hui et demain en un coup d'œil
 Ouvrez l'appli : le poste du jour, celui de demain et votre prochaine alarme s'affichent tout de suite.
 
-🚫 Sans pub · Sans compte · Rien ne quitte votre téléphone
+🔒 Sans compte · Rien ne quitte votre téléphone
 Ni inscription ni connexion. Vos postes et vos alarmes sont enregistrés uniquement sur votre appareil.
 
 🌗 Thèmes sombre et clair, taille du texte réglable

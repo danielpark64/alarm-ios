@@ -1184,6 +1184,39 @@ awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "rescheduleAll(" ||
 grep -q "AppState.addEventListener" "$_UA" || _OF="$_OF 포그라운드복귀때안봄"
 [ -z "$_OF" ] && ok "" || fail "iOS 한 번 알람 꺼짐 —$_OF"
 
+# ⑧ 고친버그 47(1.6.6, 세이람 1.2.7 AlarmService gapEnd·isStaleRing·quiet 이식) — 울리는 중 알림 [알람 끄기]를 +1분 보조 울림 순간에
+#    누르면 누른 자리가 알림 본문이 되어 울림 화면이 열리고 알람이 계속 울렸다. 교대알람은 네이티브가 끌 때까지 이어 울려 슬롯 사이 틈(gap)이
+#    없으므로 세이람의 gapEnd 대신 "같은 울림의 보조 슬롯은 서비스 알림을 다시 올리지 않는다"로 같은 효과를 낸다.
+#    (a) 늦은 울림 거르기: 끈 뒤 늦게 도착한 같은 알람의 울림(발화 인텐트 triggerAt ≤ 끈 시각)은 버린다 — 반복 알람은 게이트가 안 막는다.
+#    (b) 틈 유지·제자리: 폰을 쓰는 중(화면 켜짐·잠금 풀림) 같은 울림의 보조 슬롯은 9001을 다시 올리지 않고(startForeground 전 return),
+#        Expo 보조 알림도 알림 줄에 올리지 않는다(showRepNotification). 화면 꺼짐·잠금이면 예전처럼 다시 알림(전체 화면·워치).
+#    (c) 끄기는 stopSelf(startId) — 끄는 사이 줄에 들어온 울림 요청이 startForeground 전에 서비스가 끝나 앱이 죽지 않게.
+printf "  고친버그 47 Android 경계 끄기: 늦은 울림 거르기·보조 슬롯 제자리 ... "
+_RB=""; _ASV="$NATIVE_DIR/AlarmService.kt"; _ARC="$NATIVE_DIR/AlarmReceiver.kt"; _ASC="$NATIVE_DIR/AlarmScheduling.kt"; _AMD="$NATIVE_DIR/AlarmModule.kt"
+grep -q "fun isStaleRing(" "$_ASV" || _RB="$_RB isStaleRing없음"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/isStaleRing\(/{a=NR} /startRinging\(soundOn/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RB="$_RB 울리기전에늦은울림안거름"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "markStopped(" || _RB="$_RB 끄기가끈시각안적음"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "markStopped(" || _RB="$_RB 스누즈가끈시각안적음"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "stopSelf(startId)" || _RB="$_RB 끄기가stopSelf(startId)아님"
+awk '/fun isPhoneInUse/,/^        }$/' "$_ASV" | grep -q "isKeyguardLocked" || _RB="$_RB 폰사용판정에잠금없음"
+awk '/fun isPhoneInUse/,/^        }$/' "$_ASV" | grep -q "isInteractive" || _RB="$_RB 폰사용판정에화면없음"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/if \(quietRep\)/{if(!a)a=NR} /startForeground\(NOTIFICATION_ID/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RB="$_RB 보조슬롯이9001을다시올림"
+grep -q 'putExtra("isRep", isRep)' "$_ARC" || _RB="$_RB 보조여부를서비스에안넘김"
+[ "$(grep -c 'putExtra("triggerAt"' "$_ARC")" -ge 2 ] || _RB="$_RB 수신기가발화시각안실음"
+grep -q '"triggerAt"' "$_ASC" || _RB="$_RB 본예약에발화시각없음"
+grep -q "fun isRingingInUse(" "$_AMD" || _RB="$_RB JS용사용중판정없음"
+awk '/setNotificationHandler/,/^}\);/' "$ROOT/src/utils/notifications/index.ts" | grep -q "showRepNotification(" || _RB="$_RB Expo보조알림을그대로올림"
+grep -q "export function showRepNotification" "$ROOT/src/utils/alarmResponse.ts" || _RB="$_RB 순수판정없음"
+[ -z "$_RB" ] && ok "" || fail "고친버그 47 경계 끄기 —$_RB"
+
+# ⑨ 고친버그 23(사진첩 fcbe770 1.3.0) — iOS 위젯이 데이터 없을 때 빈 타임라인을 .never로 줘 다시 안 그렸다 → .after(15분).
+printf "  고친버그 23 iOS 위젯 빈 타임라인 다시 그리기 ... "
+_WG=""; _WSW="$ROOT/targets/widget/AlarmWidget.swift"
+awk '/guard let data = WidgetData.load\(\) else/,/return/' "$_WSW" | grep -q "policy: .never" && _WG="$_WG 빈타임라인이never"
+awk '/guard let data = WidgetData.load\(\) else/,/return/' "$_WSW" | grep -q "policy: .after(" || _WG="$_WG 빈타임라인after없음"
+grep -q "reloadAllTimelines()" "$ROOT/modules/alarmapp-widget/ios/AlarmappWidgetModule.swift" || _WG="$_WG 앱이쓸때다시그리기없음"
+[ -z "$_WG" ] && ok "" || fail "고친버그 23 위젯 —$_WG"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

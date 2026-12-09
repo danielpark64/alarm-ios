@@ -2,23 +2,30 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Alarm, SNOOZE_ENABLED, DayOverrides, IOS_REP_COUNT_NEAREST, IOS_REP_COUNT_OTHERS, ANDROID_REP_COUNT } from '../../constants';
 import { getNextFireDate } from '../index';
-import { cancelNativeAlarms, syncActiveNativeAlarms, getPendingSnooze } from './android';
+import { cancelNativeAlarms, syncActiveNativeAlarms, getPendingSnooze, isNativeRingingInUse } from './android';
 import { snoozeStillDue, iosSnoozeStillDue, iosSnoozeExpired, alarmKitKeepIds } from '../snoozeCheck';
 import { scheduleAlarmTriggers, scheduleGroupReps, schedulePatternAlarmReps, cancelRepSeries } from './core';
 import { cancelSnooze, cancelAllExceptSnooze, loadIosSnoozes, IOS_SNOOZE_RING_MS } from './snooze';
 import { nextGen, isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
-import { groupKeyFromBody, presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp } from '../alarmResponse';
+import { groupKeyFromBody, presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp, showRepNotification } from '../alarmResponse';
 import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit } from './alarmkit';
 import { snoozeLabel } from '../ringCard';
 import { t } from '../../i18n/translate';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true, shouldPlaySound: true,
-    shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true,
-    shouldShowInForeground: true,
-  }),
+  handleNotification: async (n) => {
+    // 고친버그 47(1.6.6): Android 네이티브가 울리는 중 폰을 쓰는 중이면 +1/+2분 보조 알림을 올리지 않는다 —
+    // 새 알림이 [알람 끄기] 줄을 밀어 그 순간 누른 자리가 본문이 됐다(showRepNotification 주석). 울림은 네이티브가 계속한다.
+    const d = n.request.content.data as any;
+    const isRepeat = !!d?.isRepeat;
+    const show = showRepNotification(Platform.OS, isRepeat, isRepeat ? await isNativeRingingInUse() : false);
+    return {
+      shouldShowAlert: show, shouldPlaySound: show,
+      shouldSetBadge: false, shouldShowBanner: show, shouldShowList: show,
+      shouldShowInForeground: show,
+    } as Notifications.NotificationBehavior;
+  },
 });
 
 export async function requestNotificationPermission(): Promise<boolean> {

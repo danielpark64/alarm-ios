@@ -39,6 +39,8 @@ class AlarmService : Service() {
 
         when (intent?.action) {
             ACTION_STOP -> {
+                // 끈 시각을 적어 둔다(고친버그 47) — 끄는 순간 +1/+2분 보조 슬롯이 이미 발화해 울림 요청이 뒤따라 오면 isStaleRing이 버린다
+                markStopped(alarmId, currentRinging)
                 cancelReps(alarmId)
                 stopRinging()
                 cancelPendingRingLaunch()
@@ -48,7 +50,9 @@ class AlarmService : Service() {
                 currentRinging = null
                 onRingingEnded()
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                // 시작 번호로 멈춘다(고친버그 47, 세이람 1.2.7) — 끄는 사이 보조 슬롯의 울림 요청이 이미 줄에 들어와 있으면 그 요청이
+                // startForeground를 부르기 전에 서비스가 끝나 "startForeground 미호출"로 앱이 죽을 수 있다. 그 울림은 isStaleRing이 버린다
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
             ACTION_SNOOZE -> {
@@ -66,6 +70,7 @@ class AlarmService : Service() {
                 // 스누즈 재알림도 같은 소리 — JS snoozeAlarm 경로엔 extra가 없으니 지금 울리던 소리를 쓴다
                 val tone      = intent.getStringExtra("tone") ?: ringingTone
                 val crescendo = if (intent.hasExtra("crescendo")) intent.getBooleanExtra("crescendo", false) else ringingCrescendo
+                markStopped(alarmId, cur) // 미룬 울림의 늦은 보조 슬롯도 버린다(스누즈 재알림은 5분 뒤 시각이라 울린다)
                 cancelReps(alarmId)
                 stopRinging()
                 cancelPendingRingLaunch()
@@ -79,7 +84,7 @@ class AlarmService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 scheduleSnooze(title, body, soundOn, vibOn, volume, tone, crescendo, baseAlarmId, workDate, fireAt)
                 emitSnoozed(body, baseAlarmId)
-                stopSelf()
+                stopSelf(startId)
                 return START_NOT_STICKY
             }
         }
@@ -92,13 +97,41 @@ class AlarmService : Service() {
         val baseAlarmId = intent?.getIntExtra("baseAlarmId", -1) ?: -1
         val tone      = intent?.getStringExtra("tone") ?: AlarmTones.DEFAULT
         val crescendo = intent?.getBooleanExtra("crescendo", false) ?: false
-        ringingTone = tone
-        ringingCrescendo = crescendo
         // 근무일(1.6.3 울림 카드 날짜) — 예약이 실어 준 값, 없으면(옛 예약·요일 반복) 울린 날
         val workDate = intent?.getStringExtra("workDate")?.takeIf { WORK_DATE_RE.matches(it) }
             ?: java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
         // 원래 알람의 예정 발화 시각(AlarmReceiver가 실어 줌) — 스누즈 기록에 남겨 JS가 일정 변경을 판정한다
         val fireAt = intent?.getLongExtra("fireAt", 0L) ?: 0L
+        val isRep = intent?.getBooleanExtra("isRep", false) ?: false
+        val triggerAt = intent?.getLongExtra("triggerAt", 0L) ?: 0L
+
+        // ── 고친버그 47(1.6.6, 세이람 1.2.7 AlarmService 이식) ──
+        // 울리는 중 알림 [알람 끄기]를 +1분 보조 울림 순간(울린 지 약 60초)에 누르면, 보조 슬롯이 상시 알림(9001)을 새 시각으로 다시 알려
+        // (+ Expo 보조 알림이 새로 올라와) 알림 줄이 다시 그려지거나 밀려 누른 자리가 본문이 됐다 → 울림 화면만 열리고 알람은 계속 울림.
+        // 교대알람은 끌 때까지 이어 울리므로(세이람처럼 50초에 멈추지 않음) 같은 울림의 보조 슬롯은 할 일이 없다.
+        // 폰을 쓰는 중(화면 켜짐·잠금 풀림)이면 9001·울림 화면·소리를 그대로 두고 끝낸다(세이람 gapEnd·조용한 제자리 고침과 같은 효과).
+        // 서비스가 이미 포그라운드라 startForeground를 다시 부르지 않아도 된다(시스템이 "이미 포그라운드"면 기다리지 않음).
+        // 화면 꺼짐·잠금이면 예전처럼 다시 알린다 — 잠금 화면에서는 전체 화면 알림이 울림 화면을 다시 띄운다(알람-맨앞).
+        val cur = currentRinging
+        val quietRep = isRep && cur != null && cur.alarmId == alarmId && isPhoneInUse(this)
+        if (quietRep) {
+            android.util.Log.w("AlarmService", "rep slot kept in place alarmId=$alarmId")
+            return START_STICKY
+        }
+        // 끈(또는 미룬) 뒤에 늦게 도착한 같은 알람의 울림은 울리지 않는다 — 반복 알람은 AlarmReceiver 게이트(꺼진 알람)도 못 막는다
+        if (isStaleRing(alarmId, baseAlarmId, triggerAt, System.currentTimeMillis())) {
+            android.util.Log.w("AlarmService", "stale ring dropped alarmId=$alarmId triggerAt=$triggerAt")
+            if (cur == null) {
+                // startForegroundService로 왔으므로 startForeground는 반드시 부른다(안 부르면 시스템이 앱을 죽인다) — 올리자마자 내린다
+                startForeground(NOTIFICATION_ID, buildNotification(title, body, alarmId, soundOn, vibOn, volume, tone, crescendo))
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            }
+            // 다른 알람이 울리는 중이면 이미 포그라운드 — 지금 알림·울림을 그대로 둔다
+            return START_NOT_STICKY
+        }
+        ringingTone = tone
+        ringingCrescendo = crescendo
         // 이번 울림의 시작 시각 — 울림 인텐트에 실어 보내, 끈 뒤에 늦게 도착한 인텐트를 MainActivity가 알아본다(1.6.2)
         ringStartedAt = maxOf(System.currentTimeMillis(), lastRingEndedAt + 1)
 
@@ -499,6 +532,7 @@ class AlarmService : Service() {
     private fun scheduleSnooze(title: String, body: String, soundOn: Boolean, vibOn: Boolean, volume: Float, tone: String, crescendo: Boolean,
                                baseAlarmId: Int, workDate: String, fireAt: Long) {
         android.util.Log.d("AlarmService", "snooze ${SNOOZE_MINUTES}min base=$baseAlarmId wdate=$workDate fireAt=$fireAt soundOn=$soundOn vibOn=$vibOn")
+        val triggerAt = System.currentTimeMillis() + SNOOZE_MINUTES * 60 * 1000L
         val intent = Intent(this, AlarmReceiver::class.java).apply {
             putExtra("baseAlarmId", baseAlarmId)
             putExtra("workDate", workDate)
@@ -512,13 +546,13 @@ class AlarmService : Service() {
             putExtra("volume", volume)
             putExtra("tone", tone)
             putExtra("crescendo", crescendo)
+            putExtra("triggerAt", triggerAt)  // 고친버그 47 — 끈 시각보다 뒤라 isStaleRing에 걸리지 않는다
         }
         val pi = PendingIntent.getBroadcast(
             this, AlarmIds.SNOOZE_REQUEST_CODE, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val am = getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val triggerAt = System.currentTimeMillis() + SNOOZE_MINUTES * 60 * 1000L
         AlarmScheduling.schedule(this, am, triggerAt, pi)
         try {
             getSharedPreferences(PREFS_SNOOZE, Context.MODE_PRIVATE).edit()
@@ -663,6 +697,51 @@ class AlarmService : Service() {
         const val PREFS_SNOOZE        = "AlarmPendingSnooze"
         // 마지막 스누즈(1.6.3) — 앱이 죽어 있어 alarmSnoozed를 못 받았을 때 AlarmModule.consumeLastSnoozed가 읽고 지운다
         const val PREFS_SNOOZED       = "AlarmLastSnoozed"
+
+        /**
+         * 폰을 쓰는 중인지 — 화면이 켜져 있고 잠금이 풀려 있음(알림 줄에서 [알람 끄기]를 누를 수 있는 상태). 모르면 false(예전처럼 다시 알림).
+         * 세이람(1.2.7)은 "다른 앱 위에 표시"가 꺼져 있으면 예전처럼 다시 알리지만 교대알람은 그 조건을 두지 않는다:
+         *  - 세이람은 슬롯마다 50초에 멈춰 다음 슬롯의 다시 알림이 울림을 되살리는 길이지만, 교대알람은 끌 때까지 이어 울린다.
+         *  - 잠금이 풀린 채 쓰는 중이면 전체 화면 알림도 헤드업으로만 떠 울림 화면을 올리지 못한다(다시 알려도 얻는 것이 없음).
+         *  - 실기기(12-09 32·노트): 표시가 켜져 있으면 울림 화면이 앞으로 오며 JS 재예약이 +1/+2분 네이티브 보조 예약을 지워 보조 울림이
+         *    아예 안 온다. 보조 울림이 살아 있는 건 표시가 꺼져 앱이 뒤에 있을 때 — 47번이 실제로 나는 곳이 바로 여기다.
+         */
+        fun isPhoneInUse(ctx: Context): Boolean {
+            val interactive = try { (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive } catch (_: Exception) { false }
+            val locked = try { (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked } catch (_: Exception) { true }
+            return interactive && !locked
+        }
+
+        /**
+         * 끈(또는 미룬) 알람 → 그 시각(고친버그 47, 세이람 1.2.7). 끄기와 +1/+2분 보조 슬롯 발화가 겹치면 AlarmReceiver가 이미 서비스를
+         * 시작한 울림이 끄기 뒤에 도착한다 — 그 울림은 끈 울림의 것이니 버린다. 합성 id(a:)와 JS 원본 id(b:) 둘 다 적는다
+         * (Expo [알람 끄기]는 JS 원본 id로, 9001 [끄기]는 합성 id로 들어온다). 메인 스레드(onStartCommand)에서만 읽고 쓴다.
+         */
+        private val stoppedAt = HashMap<String, Long>()
+        /** 슬롯 예약 시각이 끈 시각 + 이 값 이하면 끈 울림의 것(발화와 전달 사이 지연 여유) */
+        private const val STALE_MARGIN_MS = 2_000L
+        /** 예약 시각을 모르는 옛 예약(1.6.6 이전에 걸린 것): 끈 뒤 이 시간 안에 온 같은 알람의 울림은 버린다 */
+        private const val STALE_WINDOW_MS = 15_000L
+        private const val STOPPED_KEEP_MS = 10 * 60_000L
+
+        private fun markStopped(alarmId: Int, cur: RingingInfo?) {
+            val now = System.currentTimeMillis()
+            stoppedAt.entries.removeAll { now - it.value > STOPPED_KEEP_MS }
+            if (alarmId >= 0) { stoppedAt["a:$alarmId"] = now; stoppedAt["b:$alarmId"] = now }
+            if (cur != null) {
+                if (cur.alarmId >= 0) stoppedAt["a:${cur.alarmId}"] = now
+                if (cur.baseAlarmId >= 0) stoppedAt["b:${cur.baseAlarmId}"] = now
+            }
+        }
+
+        /** 끈 뒤에 늦게 도착한 같은 알람의 울림인지. 끈 뒤에 새로 건 것(스누즈·다음 날·시간 변경)은 예약 시각이 더 뒤라 울린다 */
+        fun isStaleRing(alarmId: Int, baseAlarmId: Int, triggerAtMs: Long, nowMs: Long): Boolean {
+            val at = listOfNotNull(
+                if (alarmId >= 0) stoppedAt["a:$alarmId"] else null,
+                if (baseAlarmId >= 0) stoppedAt["b:$baseAlarmId"] else null,
+            ).maxOrNull() ?: return false
+            return if (triggerAtMs > 0L) triggerAtMs <= at + STALE_MARGIN_MS else nowMs - at in 0 until STALE_WINDOW_MS
+        }
 
         fun clearPendingSnooze(ctx: Context) {
             try { ctx.getSharedPreferences(PREFS_SNOOZE, Context.MODE_PRIVATE).edit().clear().apply() }

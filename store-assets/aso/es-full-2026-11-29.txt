@@ -26,7 +26,7 @@ Un turno de 22:00 a 06:00 pertenece al día en que empieza. La alarma de salida 
 🏠 Hoy y mañana de un vistazo
 Abre la app y verás el turno de hoy y el de mañana, además de tu próxima alarma.
 
-🚫 Sin anuncios · Sin cuenta · Nada sale de tu teléfono
+🔒 Sin cuenta · Nada sale de tu teléfono
 Sin registro y sin inicio de sesión. Tus turnos y alarmas se guardan solo en tu dispositivo.
 
 🌗 Tema oscuro y claro, tamaño de texto ajustable

@@ -174,6 +174,12 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         MainActivity.onRingingEnded()
     }
 
+    /** 네이티브가 울리는 중이고 폰을 쓰는 중(화면 켜짐·잠금 풀림)인지 — JS가 Expo 보조 알림(+1/+2분)을 알림 줄에 올릴지 정한다(고친버그 47) */
+    @ReactMethod
+    fun isRingingInUse(promise: Promise) {
+        promise.resolve(AlarmService.currentRinging != null && AlarmService.isPhoneInUse(reactContext))
+    }
+
     // 현재 AlarmService가 울리고 있는 알람 정보 (앱 재시작/포그라운드 복귀 시 인앱 끄기 팝업 복구용)
     @ReactMethod
     fun getCurrentRinging(promise: Promise) {

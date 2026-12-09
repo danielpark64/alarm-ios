@@ -26,7 +26,7 @@ Schicht getauscht oder frei genommen? Tippe auf das Datum. Urlaub, halber Tag un
 🏠 Heute und morgen auf einen Blick
 Beim Öffnen siehst du sofort die Schicht von heute und morgen und deinen nächsten Wecker.
 
-🚫 Keine Werbung · Kein Konto · Nichts verlässt dein Handy
+🔒 Kein Konto · Nichts verlässt dein Handy
 Keine Registrierung, kein Login. Schichten und Wecker liegen nur auf deinem Gerät.
 
 🌗 Dunkles und helles Design, einstellbare Schriftgröße

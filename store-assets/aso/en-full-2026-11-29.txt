@@ -26,7 +26,7 @@ Swapped a shift or took a day off? Tap that date. Leave, half day and sick leave
 🏠 Today and tomorrow at a glance
 Open the app and see today's and tomorrow's shift straight away, plus your next alarm.
 
-🚫 No ads · No account · Nothing leaves your phone
+🔒 No account · Nothing leaves your phone
 No sign-up and no login. Your shifts and alarms are stored only on your device.
 
 🌗 Dark and light themes, adjustable text size

@@ -48,7 +48,8 @@ object AlarmScheduling {
     /** 원장 엔트리 하나를 실제 AlarmManager 예약으로 건다. */
     fun arm(context: Context, e: AlarmStore.Entry, triggerAt: Long = e.triggerAtMs) {
         val pi = PendingIntent.getBroadcast(
-            context, e.requestCode, buildAlarmIntent(context, e),
+            // 발화 예정 시각(고친버그 47) — 끈 뒤 늦게 도착한 울림을 AlarmService.isStaleRing이 알아본다
+            context, e.requestCode, buildAlarmIntent(context, e).putExtra("triggerAt", triggerAt),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
