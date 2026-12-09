@@ -1217,6 +1217,12 @@ awk '/guard let data = WidgetData.load\(\) else/,/return/' "$_WSW" | grep -q "po
 grep -q "reloadAllTimelines()" "$ROOT/modules/alarmapp-widget/ios/AlarmappWidgetModule.swift" || _WG="$_WG 앱이쓸때다시그리기없음"
 [ -z "$_WG" ] && ok "" || fail "고친버그 23 위젯 —$_WG"
 
+# ⑩ 12-09 디자인 대조 WARN — iOS 접근성 큰 글자에서 알람 탭 큰 시계가 "15:…"로 잘렸다(시스템 배율이 52pt에 그대로 곱해짐).
+#    시계·초 글자는 시스템 배율을 1.3배까지만 받는다(공용 배너와 같은 상한).
+printf "  큰 글자에서 시계 잘림 막기(maxFontSizeMultiplier) ... "
+_CK=$(grep -c "maxFontSizeMultiplier={1.3}" "$ROOT/src/components/Home/ClockHeader.tsx" 2>/dev/null)
+[ "${_CK:-0}" -ge 2 ] && ok "" || fail "ClockHeader 시계·초에 maxFontSizeMultiplier={1.3} 없음(${_CK:-0}곳) — 접근성 큰 글자에서 시계가 잘린다"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
