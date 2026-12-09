@@ -127,6 +127,50 @@ public class AlarmappAlarmKitModule: Module {
     // 진단: 예약 실패 기록(최근 10건) — 개발 딥링크 report=1이 dev_report에 담는다(11-28 요일 반복 예약 누락 조사).
     Function("failures") { () -> [String] in Self.failures }
 
+    // 1.6.6(12-09) 앱 안 울림 화면 — 울리는 중 앱을 열면 시스템 배너가 사라져 끌 곳이 없었다(알람-맨앞.md).
+    // [끄기] = stop(요일 반복은 시스템이 다음 회차로 넘기고, 날짜 예약은 끝난다), [5분 후 다시] = countdown(예약 때 준 postAlert 분 뒤 다시 울림).
+    // 반환: 실제로 처리한 개수. 이미 꺼졌거나 없는 id는 조용히 건너뛴다.
+    AsyncFunction("stopAlerting") { (ids: [String]) -> Int in
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        var n = 0
+        for k in ids { if let u = UUID(uuidString: k), (try? AlarmManager.shared.stop(id: u)) != nil { n += 1 } }
+        return n
+      }
+      #endif
+      return 0
+    }
+    AsyncFunction("snoozeAlerting") { (ids: [String]) -> Int in
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        var n = 0
+        for k in ids { if let u = UUID(uuidString: k), (try? AlarmManager.shared.countdown(id: u)) != nil { n += 1 } }
+        return n
+      }
+      #endif
+      return 0
+    }
+
+    // 앱이 앞에 있는 동안 울림이 시작·끝나는 것을 JS에 알린다(본문 없음 — JS가 listScheduled로 다시 읽는다).
+    Events("onAlarmsUpdated")
+    OnStartObserving {
+      #if canImport(AlarmKit)
+      if #available(iOS 26.0, *) {
+        self.updatesTask?.cancel()
+        self.updatesTask = Task { [weak self] in
+          for await _ in AlarmManager.shared.alarmUpdates {
+            if Task.isCancelled { break }
+            self?.sendEvent("onAlarmsUpdated", [:])
+          }
+        }
+      }
+      #endif
+    }
+    OnStopObserving {
+      self.updatesTask?.cancel()
+      self.updatesTask = nil
+    }
+
     AsyncFunction("listScheduled") { () -> [[String: Any]] in
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) {
@@ -144,6 +188,7 @@ public class AlarmappAlarmKitModule: Module {
     }
   }
 
+  private var updatesTask: Task<Void, Never>?
   static var failures: [String] = []
   static func noteFailure(_ m: String) { failures.append(m); if failures.count > 10 { failures.removeFirst() } }
   private static var previewPlayer: AVAudioPlayer?
@@ -231,6 +276,13 @@ public class AlarmappAlarmKitModule: Module {
     let config = AlarmManager.AlarmConfiguration<AlarmappAlarmMetadata>(
       countdownDuration: countdown, schedule: sched, attributes: attributes, sound: sound)
 
+    // 1.6.6(12-09) 이중 안전장치 — 같은 UUID가 지금 울리는 중·다시 울림 대기·일시정지(예약됨이 아님)이면 덮어쓰지 않는다.
+    // 덮어쓰면 cancel이 울림을 끊고, 요일 반복은 새 일정이 다음 주부터라 이번 회차가 통째로 빠졌다(앱을 열면 울리던 알람이 꺼짐).
+    // JS(rescheduleAll → core.ts isAlarmKitBusy)가 먼저 건너뛰고, 바뀐 설정은 울림이 끝난 뒤 재예약에서 반영한다.
+    if let cur = ((try? AlarmManager.shared.alarms) ?? []).first(where: { $0.id == uuid }), cur.state != .scheduled {
+      noteFailure("\(o.alarmId) 울리는 중이라 덮어쓰지 않음 \(cur.state)")
+      return true
+    }
     // 같은 UUID가 이미 있으면 덮어쓴다(겹쳐 돈 재예약이 같은 슬롯을 두 번 걸지 않게)
     try? AlarmManager.shared.cancel(id: uuid)
     do {

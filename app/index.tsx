@@ -800,8 +800,8 @@ export default function App() {
         </>
       )}
 
-      {/* Android 알람 울림 모달 (포그라운드) */}
-      {Platform.OS === 'android' && (
+      {/* 알람 울림 모달 (포그라운드) — Android, 그리고 iOS AlarmKit이 울리는 중 앱을 열었을 때(1.6.6: 시스템 배너가 사라져 끌 곳이 없었다) */}
+      {(Platform.OS === 'android' || ringing?.source === 'alarmkit') && (
         <AlarmRinging
           visible={!!ringing}
           title={ringing?.title ?? ''}

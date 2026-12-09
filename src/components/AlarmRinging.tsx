@@ -10,7 +10,8 @@ interface Props {
   visible: boolean;
   title: string;
   body: string;
-  source?: 'native' | 'expo';
+  // 'alarmkit'(1.6.6 iOS): AlarmKit이 소리를 내고 있다 — 이 화면은 끄기·다시 울림 버튼만(스스로 재알림·진동 안 함)
+  source?: 'native' | 'expo' | 'alarmkit';
   tone?: string; // 알람마다 고른 소리 id(알림 data.tone)
   workDate?: string; // 근무일(YYYY-MM-DD) — 카드의 날짜. 없으면 울린 날
   onStop: () => void;
@@ -42,8 +43,8 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
 
   useEffect(() => {
     if (!visible) return;
-    // 네이티브 AlarmService가 이미 소리/진동/재알림(rep)을 처리 중이므로 중복 방지
-    if (source === 'native') return;
+    // 네이티브 AlarmService·AlarmKit이 이미 소리/진동/재알림(rep)을 처리 중이므로 중복 방지 — 스스로 울리는 건 Expo 갈래뿐
+    if (source !== 'expo') return;
 
     scheduleRepeat();
 
@@ -61,7 +62,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   }, [visible, source]);
 
   const stop = () => {
-    if (source !== 'native') {
+    if (source === 'expo') {
       if (timerRef.current) clearInterval(timerRef.current);
       Vibration.cancel();
       cancelAll();
@@ -70,7 +71,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   };
 
   const snooze = () => {
-    if (source !== 'native') {
+    if (source === 'expo') {
       if (timerRef.current) clearInterval(timerRef.current);
       Vibration.cancel();
       cancelAll();

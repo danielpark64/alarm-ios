@@ -175,6 +175,42 @@ iOS 미니(1.6.6(30) Release 개발 서명): `testOverride=2`(원래 22:56 → 2
 
 iOS 미니(1.6.6(31), devicectl로 버전 확인) 무음 AlarmKit 2/2 [직접]: `testAlarm=2`(한 번 21:50)·`testWeekly=4`(요일 21:52) 각각 배너 울림 → 배너 [중단](Button `xmark`) → 21:54:47까지 다시 울림·배너 없음, 알림 센터에 교대알람 항목 없음 → 앱 열자 한 번 알람 **꺼짐**, 요일 알람 켜짐·AlarmKit `weekly 21:52` 1건(다음 주)만, Expo 대기 0·presented 0 → `clearTestAlarms` 뒤 알람 0·Expo 0·AlarmKit 0(시험 전도 0). 캡처 `166-vc25-미니-31-2차-*.png`. ⚠ 1차(21:40·21:41)는 자동화가 `tap '중단'`(라벨 포함 검색)으로 배너 X가 아닌 다른 요소를 눌러 끄기 실패 → 한 번 알람이 7분 넘게 alerting으로 남았고(배너는 앱을 앞으로 가져온 뒤 사라지고 잠금화면 라이브 활동만 남음, 버튼 없음), **그 사이 21:41 요일 알람은 울리지 않고 다음 주로 넘어감**(AlarmKit이 한 번에 하나만 울리는 것으로 보임 [추정]) — 앱 결함 아님, 시험 도구 문제(다음부터 Button `xmark`로 누를 것). 1차는 `clearTestAlarms`로 끔.
 
+## iOS AlarmKit 울리는 중 앱 열기 — ① 요일 알람 빠짐 ② 끌 곳 없음 (12-09 밤, 사용자 결정 "둘 다 1.6.6에 고침") — vc26·iOS 32
+
+**겹친 알람 빠짐(①) 원인:** 앱이 앞에 오면 포그라운드 재예약(`rescheduleAll`) → Swift `cancelAll(keep)`은 울리는 중을 남기지만 core.ts 요일 갈래가 같은 UUID로
+`scheduleAlarmKitWeekly`를 다시 부르고 Swift `schedule()`이 먼저 `cancel(id:)` → 울리던 요일 알람이 꺼지고 새 반복은 다음 주부터(1.6.5부터). 날짜 갈래('한 번'·근무표)는 `ft <= now`라 안전.
+**끌 곳 없음(②) 원인:** 울리는 중 앱을 열면 iOS가 시스템 배너를 거두는데(홈으로 나가도 안 돌아옴), 앱 안 울림 화면(AlarmRinging)은 Android에서만 그렸다.
+
+**고침:**
+- ① `snoozeCheck.alarmKitSurvivorIds`(cancelAll 뒤에도 남는 예약 = 예약됨이 아니고 keep에 속함) → `setAlarmKitBusy` → core.ts 요일 갈래가 `isAlarmKitBusy`면 건너뜀. 남은 예약이 있었으면
+  다음 포그라운드 재예약이 한 번 더 돌아(`consumeAlarmKitDeferred` → 변경 감지 키 비움) 울리는 동안 바꾼 설정을 반영. AlarmKit 이벤트로는 재예약하지 않음(재예약도 이벤트를 내 카운트다운 중 무한 반복).
+  Swift `schedule()`도 같은 UUID가 예약됨이 아니면 덮어쓰지 않음(이중 안전장치, failures에 기록).
+- ② Swift `stopAlerting`(AlarmManager.stop)·`snoozeAlerting`(countdown)·`Events("onAlarmsUpdated")`(alarmUpdates). 앱 시작·복귀·앞에 있는 동안 상태 변화 때 alerting이 있으면
+  **기존 울림 카드(AlarmRinging) 그대로** source 'alarmkit'으로 띄움(스스로 재알림·진동 안 함). [끄기] = 울리는 것 전부 stop('한 번'은 바로 끔 — 398800d와 같은 결과, 끈 뒤 재예약),
+  [5분 후 다시] = countdown(예약 때 준 SNOOZE_MIN분, '한 번'은 안 끔). 밖(배너·잠금 화면·워치)에서 끄면 화면도 닫힘. 방금 누른 예약은 3초간 다시 안 띄움.
+- 워치: AlarmKit 알람은 시스템이 워치에 띄우고 stop/countdown이 시스템 상태를 바꾸므로 워치도 같이 멈춤. Expo 알림 카테고리(customDismissAction)는 손대지 않음.
+- 보조 알림: AlarmKit 알람엔 Expo 보조가 없어(scheduleGroupReps가 뺌) cancelRepSeries 대상 없음. 단일 진입점 규칙 그대로.
+
+**검사(TDD — 먼저 레드 확인):** logic `alarmkit-ringing.test.js` 23건(3 FAIL → PASS), 정적 ⑭(재예약이 울리는 요일 알람을 안 끔)·⑮(앱 안 울림 화면) FAIL → PASS.
+logic 808/0 · 정적 126/0 · i18n 누락 없음(새 문구 없음) · tsc 기존 1건.
+
+**미니(iPad mini 6, 무음 '진동만' 시험 알람 — iPad는 진동 없음) 5/5 [직접]:**
+| # | 시험 | 결과 | 캡처 |
+|---|---|---|---|
+| b1 | 한 번(22:25)+요일(22:25) 겹쳐 울림, 홈 | 배너 두 개 | `166-ios32-b1-울림-홈.png` |
+| b2 | 울리는 중 앱 열기 | 앱 안 울림 카드 뜸, AlarmKit 둘 다 **alerting 유지**(요일 알람 안 빠짐) | `166-ios32-b2-앱열자-울림화면.png` |
+| b3 | 카드 [5분 후 다시] | 둘 다 countdown, '한 번' 켜짐 유지 | `166-ios32-b3-5분후다시-뒤.png` |
+| a1 | 앱이 앞에 있는 동안 다시 울림(22:32) | 이벤트로 카드가 저절로 뜸 | `166-ios32-a1-앞에있을때-다시울림.png` |
+| b4 | 카드 [끄기] | AlarmKit에 요일 `weekly 22:25` scheduled 1건(다음 주 12/16)만, '한 번' 꺼짐, Expo 0·presented 0 | `166-ios32-b4-끄기-뒤.png` |
+| a2~a5 | 회귀: 앱 안 건드리고 한 번 알람(22:34) → 배너 [중단](Button `xmark`) | 멈춤, 3분 뒤까지 다시 안 울림, 앱 열자 카드 없음·한 번 꺼짐 | `166-ios32-a2~a5-*.png` |
+정리: `clearTestAlarms` 뒤 알람 0·Expo 0·AlarmKit 0(시험 전도 0) [직접].
+디자인: susu-design PASS 8 / WARN 1 / FAIL 0 — 승낙 시안(1.6.3 울림 카드)과 같음, iPad 가로 잘림 없음. WARN은 원래 있던 것([5분 후 다시] 누르는 높이 약 28pt, hitSlop 없음) — 이번 판 손대지 않음.
+
+**한계(숨기지 않음):** 다른 RN 모달(알람 편집 등)이 열린 채 울리면 iOS는 형제 모달을 조용히 무시할 수 있어 카드가 안 뜰 수 있음(시험 안 함 — 이때는 시스템 잠금 화면 라이브 활동·워치로 끔).
+울리는 동안 알람 설정을 바꾼 경우의 "끝난 뒤 반영"은 코드로만 확인(기기 시험 안 함). 아이폰 세로 화면 캡처 없음(카드 폭 320 같음).
+
+**사용자 결정(12-09):** Android 겹친 알람 끄기·5분 후 다시 때 앞의 '한 번' 알람은 함께 꺼지고 다시 안 울림 — 이대로.
+
 ## 기기별
 
 - **32(RF9R3049REV, Android 13)**: vc18 덮어 설치, 스위트 118/0, 다른 앱 위 울림·홈·뒤로·끄기·재울림 없음, crash 0. 다른 창이 세이람·사진첩을 쓰던 중이라(맨 앞 세이람/사진첩 MainActivity — 울림 화면 아님) 짧게만 씀.

@@ -29,6 +29,9 @@ type Native = {
   cancelForAlarm(alarmId: number): Promise<number>;
   cancelAll(keepActiveIds: number[]): Promise<number>;
   listScheduled(): Promise<AlarmKitListItem[]>;
+  stopAlerting?(ids: string[]): Promise<number>;
+  snoozeAlerting?(ids: string[]): Promise<number>;
+  addListener?(event: 'onAlarmsUpdated', cb: () => void): { remove(): void };
   previewSound?(name: string, ms: number): void;
   failures?(): string[];
   stopPreview?(): void;
@@ -139,3 +142,30 @@ export function scheduleAlarmKitTest(minutes: number, snd?: string): Promise<boo
 // 알람 소리 미리듣기(iOS) — 번들 파일을 미디어 음량으로 ms만큼만 재생. 실제 알람 경로와 무관.
 export function previewIosSound(name: string, ms: number) { try { native?.previewSound?.(name, ms); } catch {} }
 export function stopIosPreview() { try { native?.stopPreview?.(); } catch {} }
+
+// ── 1.6.6(12-09) 울리는 중 앱을 열 때 ──────────────────────────────────────────────────
+// ① rescheduleAll이 cancelAll(keepIds) 뒤에도 남는 예약(울리는 중·다시 울림 대기 — snoozeCheck.alarmKitSurvivorIds)을 여기 적어 두면
+//    core.ts 요일 갈래가 그 UUID를 다시 걸지 않는다(다시 걸면 Swift가 먼저 cancel해 울림이 끊기고 다음 주로 넘어갔다).
+//    남은 것이 있으면 deferred를 세운다 — 울림이 끝난 뒤 다음 포그라운드 재예약이 반드시 한 번 더 돌아 바뀐 설정(요일·소리·이름, 이날 끄기로
+//    날짜 갈래로 옮겨 간 경우의 옛 요일 예약 정리)을 반영하게(useAlarmNotifications가 변경 감지 키를 비운다). 이벤트로 재예약하지 않는다 —
+//    재예약도 AlarmKit 이벤트를 내므로 카운트다운 중 무한히 돈다.
+let busy = new Set<string>();
+let deferred = false;
+export function setAlarmKitBusy(ids: string[]) { busy = new Set(ids); if (ids.length) deferred = true; }
+export function isAlarmKitBusy(uuid: string): boolean { return busy.has(uuid); }
+export function consumeAlarmKitDeferred(): boolean { const d = deferred; deferred = false; return d; }
+
+// ② 앱 안 울림 화면 버튼 — [끄기] = AlarmKit stop, [5분 후 다시] = AlarmKit countdown(예약 때 준 SNOOZE_MIN분). 직렬 큐로.
+export function stopAlarmKitAlerting(ids: string[]): Promise<number> {
+  if (!native?.stopAlerting || !ids.length) return Promise.resolve(0);
+  return serial(() => native.stopAlerting!(ids)).catch(() => 0);
+}
+export function snoozeAlarmKitAlerting(ids: string[]): Promise<number> {
+  if (!native?.snoozeAlerting || !ids.length) return Promise.resolve(0);
+  return serial(() => native.snoozeAlerting!(ids)).catch(() => 0);
+}
+// 앱이 앞에 있는 동안 AlarmKit 상태가 바뀔 때(울림 시작·끝) — 구독 해제 함수를 돌려준다
+export function onAlarmKitUpdated(cb: () => void): () => void {
+  if (!native?.addListener || !native.isAvailable()) return () => {};
+  try { const sub = native.addListener('onAlarmsUpdated', cb); return () => sub.remove(); } catch { return () => {}; }
+}

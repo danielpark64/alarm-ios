@@ -1,5 +1,19 @@
 # 버그 이력
 
+## 2026-12-09 · [치명] iOS AlarmKit 울리는 중 앱을 열면 ① 요일 반복 알람이 꺼지고 다음 주로 ② 끌 곳이 없음(1.6.5부터)
+**증상**: ① 요일 반복 알람(AlarmKit `.relative weekly`)이 울리는 중 앱을 열면 울림이 멈추고 이번 회차가 빠져 다음 주로 넘어감.
+② 울리는 중 앱을 열면 시스템 알람 배너가 사라지고(홈으로 나가도 안 돌아옴) 앱 안에 끄는 화면이 없어 끌 길이 없음 — 목록은 계속 alerting(소리 알람이면 계속 울릴 수 있음).
+**원인**: ① 포그라운드 복귀 재예약(`rescheduleAll`) — Swift `cancelAll(keep)`은 울리는 중을 남기지만, 이어서 core.ts 요일 갈래가 같은 UUID(`alarmKitUuid(id,'weekly')`)로
+`scheduleAlarmKitWeekly`를 다시 부르고 Swift `schedule()`이 먼저 `cancel(id:)`해 울림을 끊음 → 새 반복은 다음 회차(다음 주)부터. 날짜 갈래는 `ft <= now`라 안전.
+② 앱 안 울림 화면(AlarmRinging)이 Android 전용으로만 그려졌고, AlarmKit은 앱이 앞에 있으면 시스템 배너를 거둠.
+**수정**: ① `snoozeCheck.alarmKitSurvivorIds`(cancelAll 뒤에도 남는 예약: 예약됨이 아니고 keep에 속함) → `setAlarmKitBusy` → core.ts 요일 갈래가 `isAlarmKitBusy`면 건너뜀.
+남은 예약이 있었으면 deferred → 다음 복귀 재예약이 한 번 더 돌아 바뀐 설정 반영(이벤트로 재예약하지 않음 — 카운트다운 중 무한 반복 방지). Swift `schedule()`도 같은 UUID가 예약됨이 아니면 덮어쓰지 않음(이중 안전장치).
+② Swift `stopAlerting`·`snoozeAlerting`(AlarmManager stop·countdown)·`Events("onAlarmsUpdated")`(alarmUpdates). 앱이 앞에 올 때·앞에 있는 동안 상태가 바뀔 때 alerting이 있으면
+기존 `AlarmRinging`(Android와 같은 카드)을 source 'alarmkit'으로 띄움 — [끄기]=stop(겹친 것 전부, '한 번'은 바로 끔, 끈 뒤 재예약), [5분 후 다시]=countdown. 밖에서 끄면 화면도 닫힘.
+**재발 방지**: logic `alarmkit-ringing.test.js`, 정적 ⑭·⑮. 미니 기기 시험(체크리스트 "AlarmKit 울리는 중 앱 열기").
+**같은 패턴 주의**: "같은 식별자로 덮어써 예약"하는 재예약은 그 식별자가 지금 울리는 중일 수 있다 — 덮어쓰기 전에 상태를 볼 것. 울림 UI를 플랫폼 하나에만 그리면 다른 플랫폼에서 시스템 UI가 사라질 때 끌 곳이 없다.
+파일: `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, `src/utils/notifications/{alarmkit,core,index}.ts`, `src/utils/snoozeCheck.ts`, `src/hooks/useAlarmNotifications.ts`, `src/components/AlarmRinging.tsx`, `app/index.tsx`.
+
 ## 2026-12-09 · [중간] 덮어쓰인 울림을 끄면 보조 알림이 남아 다시 울림(verify-fix WARN-A·B, 고친버그 86 후속·47 관련)
 **증상**: ① 같은 분에 일반 알람이 먼저 울리고 로테이션 알람이 덮어쓴 뒤 끄면 일반 알람의 Expo 보조(grp_*_rep1/2)가 1~2분 뒤 울림(91f79ed 회귀).
 ② 32 기기 시험에서 더 찾음: 같은 상황에서 덮어쓴 로테이션 알람의 **네이티브** +1/+2분 보조도 다시 울림(예전부터 — 덮어쓰기 때만).

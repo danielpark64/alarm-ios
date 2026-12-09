@@ -7,9 +7,9 @@ import { roleLabel } from '../workPattern';
 import { scheduleNative } from './android';
 import { weekdaySlotId, mainNativeId } from './alarmIds';
 import { isStaleGen } from './rescheduleGen';
-import { usesAlarmKit } from '../alarmkitRoute';
+import { usesAlarmKit, alarmKitUuid } from '../alarmkitRoute';
 import { groupRepPlan, repSlots, ringTimeOn, ringBody, repSlotsToCancel, scheduledTriggerAt } from '../repGuard';
-import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly } from './alarmkit';
+import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly, isAlarmKitBusy } from './alarmkit';
 import { getAlarmDefaults } from '../../hooks/useAlarmDefaults';
 // ⚠️ 이 파일엔 지역 변수 t(시각 객체)가 있어 번역 함수는 tr로 가져온다
 import { t as tr } from '../../i18n/translate';
@@ -195,6 +195,9 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
   if (alarm.rm === 'wdcustom' && alarm.days.length > 0 && !hasUpcomingSkips && !hasUpcomingOverride && !hasUpcomingHoliday) {
     // AlarmKit은 요일 반복을 한 건(.relative weekly)으로 건다 — Expo WEEKLY처럼 앱을 안 열어도 끝없이 반복된다.
     if (viaAK) {
+      // 1.6.6(12-09): 같은 요일 예약이 지금 울리는 중·다시 울림 대기면 다시 걸지 않는다 — 다시 걸면 Swift가 먼저 cancel해
+      // 울림이 끊기고 새 반복은 다음 주부터였다(앱을 열면 울리던 알람이 꺼짐). 바뀐 설정은 울림이 끝난 뒤 재예약에서 반영(isAlarmKitBusy 주석).
+      if (isAlarmKitBusy(alarmKitUuid(alarm.id, 'weekly'))) return;
       await scheduleAlarmKitWeekly(alarm.id, alarm.days, alarm.hour, alarm.min, title, tone, alarm.snd);
       return;
     }

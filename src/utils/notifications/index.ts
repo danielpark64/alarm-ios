@@ -3,14 +3,14 @@ import { Platform } from 'react-native';
 import { Alarm, SNOOZE_ENABLED, DayOverrides, IOS_REP_COUNT_NEAREST, IOS_REP_COUNT_OTHERS, ANDROID_REP_COUNT } from '../../constants';
 import { getNextFireDate } from '../index';
 import { cancelNativeAlarms, syncActiveNativeAlarms, getPendingSnooze, isNativeRingingInUse } from './android';
-import { snoozeStillDue, iosSnoozeStillDue, iosSnoozeExpired, alarmKitKeepIds } from '../snoozeCheck';
+import { snoozeStillDue, iosSnoozeStillDue, iosSnoozeExpired, alarmKitKeepIds, alarmKitSurvivorIds } from '../snoozeCheck';
 import { scheduleAlarmTriggers, scheduleGroupReps, schedulePatternAlarmReps, cancelRepSeries } from './core';
 import { cancelSnooze, cancelAllExceptSnooze, loadIosSnoozes, IOS_SNOOZE_RING_MS } from './snooze';
 import { nextGen, isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
 import { groupKeyOf } from '../repGuard';
 import { presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp, showRepNotification } from '../alarmResponse';
-import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit } from './alarmkit';
+import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit, setAlarmKitBusy } from './alarmkit';
 import { snoozeLabel } from '../ringCard';
 import { t } from '../../i18n/translate';
 
@@ -151,7 +151,10 @@ export async function rescheduleAll(alarms: Alarm[], overrides: DayOverrides = {
   // 다시 울림(카운트다운) 중인데 일정이 바뀐 알람(이날 끄기·하루 근무 변경·시간 변경)은 남기지 않는다(1.6.4 — alarmKitKeepIds).
   const akEntries = await listAlarmKit();
   if (isStaleGen(gen)) return;
-  await cancelAllAlarmKit(alarmKitKeepIds(alarms, akEntries, overrides, Date.now()));
+  const akKeep = alarmKitKeepIds(alarms, akEntries, overrides, Date.now());
+  // 1.6.6(12-09): 이 정리 뒤에도 남는 예약(울리는 중·다시 울림 대기)은 아래 예약 갈래가 다시 걸지 않는다(core.ts isAlarmKitBusy)
+  setAlarmKitBusy(alarmKitSurvivorIds(akEntries, akKeep));
+  await cancelAllAlarmKit(akKeep);
   if (isStaleGen(gen)) return;
   const active = alarms.filter(a => a.active);
 
@@ -214,6 +217,7 @@ async function reconcileSnooze(alarms: Alarm[], overrides: DayOverrides, gen: nu
 // 단일 알람 재스케줄 (개별 변경 시 fallback용)
 export async function scheduleAlarm(alarm: Alarm, overrides: DayOverrides = {}) {
   if (!alarm.active) return;
+  setAlarmKitBusy([]); // 아래 cancelAlarmNotifications가 이 알람의 AlarmKit 예약을 다 지운다 — 지난 rescheduleAll의 남은 예약 표로 건너뛰지 않게
   await cancelAlarmNotifications(alarm.id);
   await scheduleAlarmTriggers(alarm, overrides, `grp_${alarm.hour}_${alarm.min}`);
   await scheduleGroupReps([alarm], overrides, undefined, Platform.OS === 'ios' ? IOS_REP_COUNT_OTHERS : ANDROID_REP_COUNT);

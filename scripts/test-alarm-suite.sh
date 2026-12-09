@@ -1329,6 +1329,36 @@ awk '/export function listAlarmKitOrNull/,/^}/' "$_AKF" | grep -q "catch(() => n
 grep -q "entries === null" "$ROOT/src/utils/snoozeCheck.ts" || _AK="$_AK 판정이null안봄"
 [ -z "$_AK" ] && ok "" || fail "W4 AlarmKit 목록 오류 —$_AK"
 
+# ⑭ 12-09 iOS AlarmKit ① — 울리는 요일 반복 알람이 앱을 열면 꺼지고 다음 주로 넘어갔다. 포그라운드 재예약이 같은 UUID로
+#    scheduleAlarmKitWeekly를 다시 부르고, Swift schedule()이 먼저 cancel(id:)해 울림이 끊겼다. 재예약 뒤에도 남는 예약
+#    (cancelAll keep — 울리는 중·다시 울림 대기)은 다시 걸지 않고, 바뀐 설정은 울림이 끝난 뒤 재예약으로 반영한다.
+#    Swift도 이중 안전장치 — 예약됨이 아닌 같은 UUID는 cancel하지 않는다.
+printf "  ① AlarmKit 울리는 요일 알람을 재예약이 끄지 않음 ... "
+_RS=""; _AKF="$ROOT/src/utils/notifications/alarmkit.ts"; _CORE="$ROOT/src/utils/notifications/core.ts"; _IDX="$ROOT/src/utils/notifications/index.ts"
+_AKS="$ROOT/modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift"
+grep -q "export function alarmKitSurvivorIds" "$ROOT/src/utils/snoozeCheck.ts" || _RS="$_RS 순수함수없음"
+awk '/export async function rescheduleAll/,/^}/' "$_IDX" | grep -q "setAlarmKitBusy(alarmKitSurvivorIds(" || _RS="$_RS 재예약이남는예약안넘김"
+awk '/rm === .wdcustom. && alarm.days.length > 0/,/scheduleAlarmKitWeekly\(/' "$_CORE" | awk '/isAlarmKitBusy\(/{a=NR} /scheduleAlarmKitWeekly\(/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RS="$_RS 요일예약전에안봄"
+grep -q "consumeAlarmKitDeferred()" "$ROOT/src/hooks/useAlarmNotifications.ts" || _RS="$_RS 미룬반영없음"
+awk '/static func schedule\(/,/^  }$/' "$_AKS" | awk '/state != .scheduled/{a=NR} /cancel\(id: uuid\)/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RS="$_RS Swift안전장치없음"
+[ -z "$_RS" ] && ok "" || fail "① AlarmKit 울림 재예약 —$_RS"
+
+# ⑮ 12-09 iOS AlarmKit ② — 울리는 중 앱을 열면 시스템 알람 배너가 사라져 끌 길이 없었다(알람-맨앞.md 위반).
+#    앱이 앞에 올 때·앞에 있는 동안 울림이 시작될 때 AlarmKit에 alerting이 있으면 기존 울림 화면(AlarmRinging)을 띄워
+#    [끄기]=AlarmKit stop, [5분 후 다시]=AlarmKit countdown. 새 화면을 만들지 않고 같은 컴포넌트를 쓴다.
+printf "  ② AlarmKit 울리는 중 앱 안 울림 화면(끄기·5분 후 다시) ... "
+_RG=""; _UAN="$ROOT/src/hooks/useAlarmNotifications.ts"
+grep -q "export function alarmKitAlerting" "$ROOT/src/utils/snoozeCheck.ts" || _RG="$_RG 판정함수없음"
+grep -q 'AsyncFunction("stopAlerting")' "$_AKS" && grep -q "AlarmManager.shared.stop(id:" "$_AKS" || _RG="$_RG Swift끄기없음"
+grep -q 'AsyncFunction("snoozeAlerting")' "$_AKS" && grep -q "AlarmManager.shared.countdown(id:" "$_AKS" || _RG="$_RG Swift다시울림없음"
+grep -q 'Events("onAlarmsUpdated")' "$_AKS" && grep -q "alarmUpdates" "$_AKS" || _RG="$_RG 앞에있을때울림시작모름"
+grep -vE '^\s*//' "$_AKF" | grep -E "native[!?]?\.(stopAlerting|snoozeAlerting)\(" | grep -vq "serial(" && _RG="$_RG 직렬큐안거침"
+grep -q "alarmKitAlerting(" "$_UAN" && grep -q "source: 'alarmkit'" "$_UAN" || _RG="$_RG 울림화면안띄움"
+grep -q "stopAlarmKitAlerting(" "$_UAN" && grep -q "snoozeAlarmKitAlerting(" "$_UAN" || _RG="$_RG 버튼이AlarmKit안부름"
+grep -q "ringing?.source === 'alarmkit'" "$ROOT/app/index.tsx" || _RG="$_RG iOS에서AlarmRinging안그림"
+grep -q "source === 'expo'" "$ROOT/src/components/AlarmRinging.tsx" || _RG="$_RG 울림화면이스스로재알림"
+[ -z "$_RG" ] && ok "" || fail "② AlarmKit 앱 안 울림 화면 —$_RG"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

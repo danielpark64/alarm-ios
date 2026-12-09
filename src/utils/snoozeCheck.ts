@@ -5,7 +5,7 @@
 // 발화 계산을 따로 만들지 않는다. 취소 자체는 notifications/snooze.ts cancelSnooze 한 곳에서만 한다(1.6.4부터 iOS도).
 // 순수 모듈 — logic-tests(scripts/logic-tests/snooze.test.js)가 돈다.
 import { Alarm, DayOverrides } from '../constants';
-import { getNextFireDate, workDateOfFire } from './index';
+import { getNextFireDate, workDateOfFire, alarmLabel } from './index';
 
 /** 네이티브가 남긴 대기 중인 스누즈 기록(AlarmModule.getPendingSnooze) */
 export type PendingSnooze = {
@@ -98,7 +98,7 @@ export function iosSnoozeExpired(rec: IosSnoozeRecord, now: number, ringMs: numb
 // 켜진 알람의 울림·카운트다운을 남기는데, 그 사이 일정이 바뀌었으면(이날 끄기·하루 근무 변경·시간 변경) 남기면 안 된다.
 
 /** AlarmKit 목록 한 줄(alarmkit.ts listAlarmKit) — when: 날짜 예약이면 ms, 요일 반복이면 "weekly HH:MM" */
-export type AlarmKitEntry = { alarmId: number; state: string; when?: number | string | null };
+export type AlarmKitEntry = { id?: string; alarmId: number; state: string; when?: number | string | null };
 
 /** 그 AlarmKit 예약이 원래 울린 시각(ms, 분 단위). 요일 반복은 지금보다 앞선 가장 가까운 그 시각. 모르면 0. */
 export function alarmKitFireAt(when: number | string | null | undefined, now: number): number {
@@ -159,4 +159,37 @@ export function firedOnceAlarmIds(
     out.push(a.id);
   }
   return out;
+}
+
+// ── 1.6.6 iOS AlarmKit 울리는 중 앱을 열 때(12-09 미니 재현) ─────────────────────────────────────
+// ① 포그라운드 재예약(rescheduleAll)이 울리는 요일 반복 알람을 같은 UUID로 다시 걸면 Swift schedule()이 먼저 cancel해 울림이 끊기고
+//    새 반복은 다음 주부터였다. cancelAll(keepIds)을 지나도 남는 예약은 다시 걸지 않는다(core.ts 요일 갈래가 isAlarmKitBusy로 본다).
+// ② 울리는 중 앱을 열면 시스템 배너가 사라지고 앱 안에 끌 곳이 없었다 → alerting이 있으면 기존 울림 화면(AlarmRinging)을 띄운다.
+
+/** cancelAllAlarmKit(keepIds) 뒤에도 남는 AlarmKit 예약 id(UUID) — Swift cancelAll과 같은 규칙: 예약됨이 아니고(울리는 중·다시 울림 대기·일시정지) 남길 알람 id에 속함 */
+export function alarmKitSurvivorIds(entries: AlarmKitEntry[], keepIds: number[]): string[] {
+  const keep = new Set(keepIds);
+  return entries.filter(e => !!e.id && e.state !== 'scheduled' && keep.has(e.alarmId)).map(e => e.id as string);
+}
+
+/** 지금 울리는 중(alerting)인 AlarmKit 예약 — 앱 안 울림 화면으로 끈다. 개발 테스트 알람(alarmId -1)도 포함(울리면 끌 수 있어야 한다). */
+export function alarmKitAlerting(entries: AlarmKitEntry[]): AlarmKitEntry[] {
+  return entries.filter(e => e.state === 'alerting' && !!e.id);
+}
+
+/** 앱 안 울림 화면에 넘길 값 — 이름(겹치면 · 로 묶음, 목록에 없는 알람은 뺌), 근무일(첫 알람), 끌 예약 id·알람 id. 울리는 것이 없으면 null. */
+export function alarmKitRingState(alarms: Alarm[], alerting: AlarmKitEntry[], overrides: DayOverrides, now: number):
+  { title: string; workDate?: string; ids: string[]; alarmIds: number[] } | null {
+  if (!alerting.length) return null;
+  const owners = alerting.map(e => alarms.find(a => a.id === e.alarmId)).filter(Boolean) as Alarm[];
+  const names = Array.from(new Set(owners.map(a => alarmLabel(a))));
+  const first = alerting.find(e => owners.some(a => a.id === e.alarmId));
+  const owner = first ? owners.find(a => a.id === first.alarmId) : undefined;
+  const fireAt = first ? alarmKitFireAt(first.when, now) : 0;
+  return {
+    title: names.join(' · '),
+    workDate: owner && fireAt ? workDateOfFire(owner, new Date(fireAt), overrides) : undefined,
+    ids: alerting.map(e => e.id as string),
+    alarmIds: Array.from(new Set(alerting.map(e => e.alarmId).filter(id => id >= 0))),
+  };
 }
