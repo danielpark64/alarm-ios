@@ -438,10 +438,37 @@ export default function App() {
     if (q.clearTestAlarms != null) {
       // testAlarm이 만든 '테스트 알람'과 testPattern=night가 만든 근무표(blockId 'tn1')만 지운다 — 사용자의 알람은 건드리지 않는다.
       const ids = new Set(alarms.filter(a => a.label === '테스트 알람' || a.pattern?.[0]?.blockId === 'tn1').map(a => a.id));
-      if (ids.size) deleteAlarms(ids);
+      // testOverride가 건 그날의 근무 변경도 지운다(사용자가 직접 건 다른 날 변경은 건드리지 않는다).
+      // 순서 주의: 변경을 먼저 지운 뒤 알람을 지운다 — setOverride의 재예약은 이 렌더의 alarms(지울 알람 포함)로 돌아,
+      // 알람을 먼저 지우면 그 재예약이 지운 알람을 다시 건다.
+      AsyncStorage.getItem('dev_test_override_ds')
+        .then(async ds => { if (ds) { await setOverride(ds, null); await AsyncStorage.removeItem('dev_test_override_ds'); } })
+        .catch(() => {})
+        .finally(() => { if (ids.size) deleteAlarms(ids); });
       // 테스트 알람의 "5분 후 다시"(9002)도 지운다 — 대기 중 스누즈가 테스트 알람 것이거나 기록이 없으면(남은 예약 정리)
       // iOS Expo 스누즈(1.6.4)는 테스트 알람을 지우면 그 재예약의 reconcileSnooze가 지운다 — 사용자 알람의 스누즈는 남긴다.
       if (Platform.OS === 'android') getPendingSnooze().then(s => { if (!s || ids.has(s.baseAlarmId)) cancelSnooze(); });
+      setTab('alarms');
+      return;
+    }
+    // alarmapp://?k=…&testOverride=<분> — 하루 근무 변경으로 시각이 바뀐 날의 알람(고친버그 47 남은 한계 기기 확인용, 진동만).
+    // 매일 '출근' 테스트 알람을 원래 시각 = 지금+<분>+2시간으로 만들고, 오늘만 대근으로 출근 시각을 지금+<분>으로 바꾼다.
+    // 그러면 오늘은 바뀐 시각에 울리고 알림 본문·묶음 키는 원래 시각(grp_{원래}_rep*)이다. 정리는 clearTestAlarms(알람과 이 날의 변경을 함께 지운다).
+    if (q.testOverride != null) {
+      const om = Math.max(1, parseInt(String(q.testOverride), 10) || 3);
+      const ot = new Date(Date.now() + om * 60_000);
+      const orig = new Date(ot.getTime() + 2 * 3600_000);
+      const p2 = (n: number) => String(n).padStart(2, '0');
+      const ds = `${ot.getFullYear()}-${p2(ot.getMonth() + 1)}-${p2(ot.getDate())}`;
+      // 순서 주의: 변경을 먼저 저장한 뒤 알람을 더한다. setOverride의 재예약은 이 렌더의 alarms(새 알람 없음)로 돌아,
+      // 알람을 먼저 더하면 그 재예약이 마지막 세대가 되어 새 알람이 예약되지 않는다. addAlarm은 변경 캐시를 바로 읽는다.
+      AsyncStorage.setItem('dev_test_override_ds', ds).catch(() => {});
+      setOverride(ds, { kind: 'substitute', work: { start: { hour: ot.getHours(), min: ot.getMinutes() } } })
+        .finally(() => addAlarm({
+          typeId: 'commute', label: '테스트 알람', hour: orig.getHours(), min: orig.getMinutes(),
+          rm: 'wdcustom', days: [0, 1, 2, 3, 4, 5, 6], cd: 3, rd: 1,
+          snd: 'none', vib: 'pulse', sd: '',
+        }));
       setTab('alarms');
       return;
     }

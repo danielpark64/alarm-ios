@@ -143,7 +143,8 @@ class AlarmService : Service() {
         currentRinging = RingingInfo(title, body, alarmId, baseAlarmId, soundOn, vibOn, volume, workDate, fireAt)
         emitRingingEvent(title, body, alarmId, baseAlarmId, workDate)
         bringRingingActivityToFront(title, alarmId)
-        scheduleExpoRepGuard(body)
+        // 이 울림의 예약 시각 — 예약 인텐트가 실어 준 triggerAt, 옛 예약(0)이면 예약 hour/min으로 만든 fireAt
+        scheduleExpoRepGuard(baseAlarmId, if (triggerAt > 0L) triggerAt else fireAt)
         return START_STICKY
     }
 
@@ -160,35 +161,49 @@ class AlarmService : Service() {
     // 나머지 칸은 예비로 남겨야 해서 일부러 한 칸씩이다. Android 보조는 grp_{시}_{분}_rep1..2뿐(로테이션 보조는 iOS 전용,
     // core.ts schedulePatternAlarmReps)이라 iOS 긴 묶음 문제(REP_MAX)와 무관하다. 지운 칸은 이미 울린 칸과 같은 상태라
     // 다음 재예약(rescheduleAll·refreshRepsOnly)이 평소처럼 다음 회차를 건다.
-    // 한계: 식별자는 본문 맨 앞 HH:MM으로 만든다(JS cancelExpoGroupReps와 같은 규칙). 하루 근무 변경으로 시각이 바뀐 알람은
-    // 묶음 키(원래 시각)와 달라 못 지운다 — 그때는 예전처럼 보조 알림이 올라온다(놓치는 쪽이 아니라 덜 막는 쪽).
+    // 칸 찾기(12-09 남은 한계 고침, 사용자 결정 "1.6.6에 고침"): 예전엔 본문 맨 앞 HH:MM으로 식별자·시각을 만들어, 하루 근무 변경으로
+    // 시각이 바뀐 날(본문은 원래 시각)엔 보조 시각을 원래 시각 +1분으로 잘못 계산해 못 지웠다. 이제는 실제 예약 정보로 찾는다 —
+    // 이번 울림의 예약 시각(triggerAt)·알람 id(baseAlarmId)와, Expo가 저장한 예약 알림의 예약 시각·data.repIndex·data.alarmIds가
+    // 맞는 grp_* 칸만(expoRepMatchesRing — JS src/utils/repGuard.ts expoRepBelongsToRing과 같은 규칙, logic-tests rep-guard).
+    // 하루 근무 변경·자정 넘는 퇴근(근무일 다음 날)도 triggerAt이 실제 발화 시각이라 맞고, 같은 분에 다른 묶음 알람이 울려도
+    // alarmIds가 달라 남의 칸을 안 지운다. 스누즈·보조 울림은 예약 시각이 달라 아무 칸도 안 맞는다(지울 것 없음).
+    // 지킴이는 울림마다 쌓고(같은 분에 다른 알람이 이어 울려도 앞 울림 것이 남게) 울림이 끝나면(onRingingEnded) 한꺼번에 거둔다.
     private val expoRepGuardHandler = Handler(Looper.getMainLooper())
 
-    private fun scheduleExpoRepGuard(body: String) {
-        cancelExpoRepGuard()
-        val m = TIME_HEAD_RE.find(body) ?: return
-        val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
-        val base = fireAtOf(h, mi)
-        if (base <= 0L) return
+    private fun scheduleExpoRepGuard(baseAlarmId: Int, triggerAt: Long) {
+        if (baseAlarmId < 0 || triggerAt <= 0L) return // 옛 예약 — 알람 id·시각을 모르면 지우지 않는다(덜 막는 쪽)
         val now = System.currentTimeMillis()
         for (i in 1..EXPO_REP_COUNT) {
-            val expoAt = base + i * 60_000L // core.ts scheduleRepSeries Android 간격 60초와 같다
-            if (expoAt - now < 1_000L) continue // 이미 울렸거나 곧 울림 — 판단할 틈이 없다(스누즈 울림이면 둘 다 지남)
-            val id = "grp_${h}_${mi}_rep$i"
-            expoRepGuardHandler.postDelayed({ runExpoRepGuard(id, h, mi) }, maxOf(0L, expoAt - EXPO_REP_GUARD_LEAD_MS - now))
+            val expoAt = triggerAt + i * EXPO_REP_INTERVAL_MS // core.ts scheduleRepSeries Android 간격 60초와 같다
+            if (expoAt - now < 1_000L) continue // 이미 울렸거나 곧 울림 — 판단할 틈이 없다
+            expoRepGuardHandler.postDelayed({ runExpoRepGuard(i, baseAlarmId, triggerAt) },
+                maxOf(0L, expoAt - EXPO_REP_GUARD_LEAD_MS - now))
         }
     }
 
-    private fun runExpoRepGuard(id: String, h: Int, mi: Int) {
-        val cur = currentRinging
-        val head = cur?.let { TIME_HEAD_RE.find(it.body) }
-        val sameGroup = head != null && head.groupValues[1].toInt() == h && head.groupValues[2].toInt() == mi
-        if (cur != null && sameGroup && isPhoneInUse(this)) {
-            try { NotificationsService.removeScheduledNotifications(this, listOf(id)) } catch (_: Throwable) {}
-            android.util.Log.w("AlarmService", "expo rep cancelled (phone in use) $id")
-        } else {
-            android.util.Log.w("AlarmService", "expo rep kept as backup $id")
+    private fun runExpoRepGuard(i: Int, baseAlarmId: Int, triggerAt: Long) {
+        // 메인이 울리는 중(이 프로세스가 살아 울림을 맡고 있음)이고 폰을 쓰는 중일 때만
+        if (currentRinging == null || !isPhoneInUse(this)) {
+            android.util.Log.w("AlarmService", "expo rep kept as backup rep$i alarm=$baseAlarmId")
+            return
         }
+        val ids = try {
+            expo.modules.notifications.service.delegates.SharedPreferencesNotificationsStore(this).allNotificationRequests
+                .mapNotNull { req ->
+                    val at = (req.trigger as? expo.modules.notifications.notifications.triggers.DateTrigger)?.timestamp ?: return@mapNotNull null
+                    val data = req.content?.body ?: return@mapNotNull null
+                    val arr = data.optJSONArray("alarmIds") ?: return@mapNotNull null
+                    val alarmIds = (0 until arr.length()).map { arr.optInt(it, -1) }
+                    val repIndex = data.optInt("repIndex", -1)
+                    if (repIndex == i && expoRepMatchesRing(req.identifier, repIndex, alarmIds, at, baseAlarmId, triggerAt)) req.identifier else null
+                }
+        } catch (_: Throwable) { emptyList() }
+        if (ids.isEmpty()) {
+            android.util.Log.w("AlarmService", "expo rep none matched rep$i alarm=$baseAlarmId")
+            return
+        }
+        try { NotificationsService.removeScheduledNotifications(this, ids) } catch (_: Throwable) {}
+        android.util.Log.w("AlarmService", "expo rep cancelled (phone in use) $ids")
     }
 
     private fun cancelExpoRepGuard() {
@@ -822,10 +837,23 @@ class AlarmService : Service() {
 
         /** Expo 보조 알림 수 — JS constants ANDROID_REP_COUNT와 같아야 한다(정적 체크 W1) */
         private const val EXPO_REP_COUNT = 2
+        /** Expo 보조 알림 간격 — JS repGuard ANDROID_REP_INTERVAL_MS와 같아야 한다(정적 체크 W1) */
+        const val EXPO_REP_INTERVAL_MS = 60_000L
+        /** 예약 시각 허용 오차 — JS repGuard REP_MATCH_TOLERANCE_MS와 같다 */
+        const val REP_MATCH_TOLERANCE_MS = 1_000L
+
+        /**
+         * 이 Expo 보조 알림 칸이 이 울림의 것인가(고친버그 47 남은 한계 고침) — JS src/utils/repGuard.ts expoRepBelongsToRing과 같은 규칙.
+         * grp_* 칸이고, 식별자 끝 번호 = repIndex, 울린 알람 id가 그 묶음(alarmIds)에 있고, 예약 시각 = 울림 예약 시각 + repIndex × 60초.
+         */
+        fun expoRepMatchesRing(identifier: String, repIndex: Int, alarmIds: List<Int>, repAt: Long, baseAlarmId: Int, triggerAt: Long): Boolean {
+            if (!identifier.startsWith("grp_") || !identifier.endsWith("_rep$repIndex")) return false
+            if (repIndex < 1 || baseAlarmId < 0 || triggerAt <= 0L) return false
+            if (!(baseAlarmId in alarmIds)) return false
+            return kotlin.math.abs(repAt - (triggerAt + repIndex * EXPO_REP_INTERVAL_MS)) < REP_MATCH_TOLERANCE_MS
+        }
         /** 보조 알림이 울리기 이만큼 전에 폰 사용 여부를 본다(W1) — AlarmManager 전달 지연보다 넉넉히 */
         private const val EXPO_REP_GUARD_LEAD_MS = 5_000L
-        /** 알림 본문 맨 앞 HH:MM(i18n 규칙 — 알림 본문 키는 {time}으로 시작) */
-        private val TIME_HEAD_RE = Regex("^(\\d{2}):(\\d{2})")
 
         const val CHANNEL_ID          = "alarm_ringing_ch"
         const val NOTIFICATION_ID     = 9001

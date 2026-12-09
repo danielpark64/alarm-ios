@@ -1239,8 +1239,24 @@ echo "$_EGB" | grep -q "isPhoneInUse(" || _EG="$_EG 폰사용판정없이취소"
 echo "$_EGB" | grep -q "currentRinging" || _EG="$_EG 울림중판정없이취소"
 awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/startRinging\(soundOn/{a=NR} /scheduleExpoRepGuard\(/{b=NR} END{exit !(a && b && a<b)}' || _EG="$_EG 울림시작에지킴이안검"
 awk '/private fun onRingingEnded/,/^    }$/' "$_ASV" | grep -q "cancelExpoRepGuard()" || _EG="$_EG 울림끝에지킴이안거둠"
-grep -q '"grp_\${' "$_ASV" && grep -q '_rep\$' "$_ASV" || _EG="$_EG 식별자규칙다름"
-grep -q 'idBase}_rep${i + 1}' "$ROOT/src/utils/notifications/core.ts" && grep -q 'scheduleRepSeries(`grp_${gkey}`' "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG core식별자바뀜"
+grep -q 'idBase}_rep${i + 1}' "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG core식별자바뀜"
+# (d) 12-09 남은 한계 고침 — 본문 시각(HH:MM)이 아니라 실제 예약 정보(울림 triggerAt·baseAlarmId ↔ 보조의 예약 시각·repIndex·alarmIds)로 찾는다.
+#     하루 근무 변경·야간 퇴근(다음 날)·같은 분 다른 묶음에서 맞는 칸만. 판정은 repGuard.expoRepBelongsToRing(JS, logic-tests rep-guard)과
+#     AlarmService.expoRepMatchesRing(Kotlin)이 같은 규칙. 보조 계획·칸은 core.ts가 repGuard(groupRepPlan·repSlots)로 만든다.
+_SGB=$(awk '/private fun scheduleExpoRepGuard/,/^    }$/' "$_ASV")
+echo "$_SGB$_EGB" | grep -qE 'TIME_HEAD_RE|fireAtOf\(' && _EG="$_EG 본문시각으로찾음"
+echo "$_SGB" | grep -q "triggerAt" || _EG="$_EG 울림예약시각안씀"
+echo "$_EGB" | grep -q "expoRepMatchesRing(" || _EG="$_EG 칸판정함수안씀"
+_MR=$(awk '/fun expoRepMatchesRing\(/,/^        }$/' "$_ASV")
+for _k in 'startsWith("grp_")' 'endsWith("_rep$repIndex")' 'baseAlarmId in alarmIds' 'EXPO_REP_INTERVAL_MS' 'REP_MATCH_TOLERANCE_MS'; do
+  echo "$_MR" | grep -qF "$_k" || _EG="$_EG Kotlin판정에[$_k]없음"
+done
+_RG="$ROOT/src/utils/repGuard.ts"
+grep -q "ANDROID_REP_INTERVAL_MS = 60_000" "$_RG" && grep -q "EXPO_REP_INTERVAL_MS = 60_000L" "$_ASV" || _EG="$_EG 간격어긋남"
+grep -q "REP_MATCH_TOLERANCE_MS = 1_000" "$_RG" && grep -q "REP_MATCH_TOLERANCE_MS = 1_000L" "$_ASV" || _EG="$_EG 오차어긋남"
+awk '/export async function scheduleGroupReps/,/^}$/' "$ROOT/src/utils/notifications/core.ts" | grep -q "groupRepPlan(" || _EG="$_EG core가계획함수안씀"
+awk '/export async function scheduleRepSeries/,/^}$/' "$ROOT/src/utils/notifications/core.ts" | grep -q "repSlots(" || _EG="$_EG core가칸함수안씀"
+grep -q "alarmIds:" "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG 보조data에alarmIds없음"
 grep -q "ANDROID_REP_COUNT      = 2" "$ROOT/src/constants/index.ts" && grep -q "EXPO_REP_COUNT = 2" "$_ASV" || _EG="$_EG 보조개수어긋남"
 [ -z "$_EG" ] && ok "" || fail "W1 Expo 보조 알림 —$_EG"
 

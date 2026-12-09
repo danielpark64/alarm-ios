@@ -1,0 +1,49 @@
+// 보조 알림(반복 울림) 계획과 "이 울림의 보조 칸" 판정 — 순수 모듈(React Native·expo import 금지, scripts/logic-tests/rep-guard.test.js가 node에서 돈다).
+//
+// 고친버그 47 남은 한계(12-09 사용자 결정 "1.6.6에 고침"): Android 네이티브 AlarmService는 메인이 울리는 중·폰을 쓰는 중이면
+// Expo +1/+2분 보조 알림의 울릴 차례 한 칸을 지운다(scheduleExpoRepGuard). 예전엔 그 칸을 알림 본문 맨 앞 HH:MM으로 찾았는데,
+// 하루 근무 변경(override)으로 시각이 바뀐 날은 본문이 원래 시각이라 보조 시각(바뀐 시각 +1분)을 원래 시각 +1분으로 계산해 못 지웠다.
+// 이제는 실제 예약 정보로 찾는다 — 울림 인텐트의 triggerAt(이번 울림의 예약 시각)·baseAlarmId(JS 알람 id)와
+// 보조 알림의 예약 시각·repIndex·alarmIds가 맞는 grp_* 칸만. 시각과 알람 id를 함께 보므로 같은 분에 다른 묶음 알람이 울려도 남의 칸을 안 지운다.
+// ⚠️ expoRepBelongsToRing은 android AlarmService.expoRepMatchesRing(Kotlin)과 같은 규칙이어야 한다(정적 체크 W1).
+import type { Alarm, DayOverrides } from '../constants';
+import { getNextFireDate } from './index';
+
+/** 같은 시각 묶음의 보조 알림 계획 — 식별자 바탕(grp_{원래 시}_{원래 분}), 기준 울림 시각(묶음에서 가장 가까운 실제 발화), 알람 id들 */
+export function groupRepPlan(active: Alarm[], overrides: DayOverrides = {}): { gkey: string; idBase: string; next: Date; alarmIds: number[] } | null {
+  if (!active.length) return null;
+  const [first] = active;
+  const gkey = `${first.hour}_${first.min}`;
+  const nextDates = active.map(a => getNextFireDate(a, overrides)).filter(Boolean) as Date[];
+  if (!nextDates.length) return null;
+  // 기준은 실제 발화 시각(하루 근무 변경·자정 넘는 퇴근 반영) — 네이티브 메인 울림의 triggerAt과 같은 값
+  const next = new Date(Math.min(...nextDates.map(d => d.getTime())));
+  return { gkey, idBase: `grp_${gkey}`, next, alarmIds: active.map(a => a.id) };
+}
+
+/** 보조 알림 칸들 — 식별자 `${idBase}_rep{i}`(i=1..count), 예약 시각 = 기준 + i × 간격. core.ts scheduleRepSeries가 이대로 건다 */
+export function repSlots(idBase: string, next: Date, count: number, intervalMs: number): { identifier: string; repIndex: number; at: number }[] {
+  return Array.from({ length: Math.max(0, count) }, (_, k) => {
+    const i = k + 1;
+    return { identifier: `${idBase}_rep${i}`, repIndex: i, at: next.getTime() + i * intervalMs };
+  });
+}
+
+/** Android Expo 보조 알림 간격 — core.ts scheduleRepSeries·AlarmService.EXPO_REP_INTERVAL_MS와 같다 */
+export const ANDROID_REP_INTERVAL_MS = 60_000;
+/** 예약 시각 허용 오차 — 둘 다 초 0으로 맞춘 시각이라 사실상 같아야 한다 */
+export const REP_MATCH_TOLERANCE_MS = 1_000;
+
+/**
+ * 이 보조 알림 칸이 이 울림(ring)의 것인가 — Android 네이티브 지킴이가 지워도 되는 칸인지.
+ * grp_* 칸이고, 식별자 끝 번호 = repIndex, 울린 알람 id가 그 묶음(alarmIds)에 있고, 예약 시각 = 울림 예약 시각 + repIndex × 60초.
+ */
+export function expoRepBelongsToRing(
+  rep: { identifier: string; repIndex: number; alarmIds: number[]; at: number },
+  ring: { baseAlarmId: number; triggerAt: number },
+): boolean {
+  if (!rep.identifier.startsWith('grp_') || !rep.identifier.endsWith(`_rep${rep.repIndex}`)) return false;
+  if (!(rep.repIndex >= 1) || ring.baseAlarmId < 0 || ring.triggerAt <= 0) return false;
+  if (!rep.alarmIds.includes(ring.baseAlarmId)) return false;
+  return Math.abs(rep.at - (ring.triggerAt + rep.repIndex * ANDROID_REP_INTERVAL_MS)) < REP_MATCH_TOLERANCE_MS;
+}

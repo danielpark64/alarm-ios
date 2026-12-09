@@ -8,9 +8,9 @@
 | 항목 | 값 |
 |---|---|
 | 버전 | 1.6.6 (app.json·iOS MARKETING_VERSION·Android versionName) |
-| Android | versionCode **22** (12-09 밤 검사반 W1~W4 고침 반영 뒤 다시 빌드, 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
-| iOS | 빌드 **28** (`npm run testflight` 업로드 완료 [직접] — W4 포함. 24~27도 TestFlight에 있으나 제출은 28로). 미니에 28을 Release 개발 서명으로 직접 설치 [직접] |
-| AAB | `~/Desktop/교대알람-1.6.6-vc22.aab` (vc21 파일 지움 [직접]). 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
+| Android | versionCode **23** (12-09 밤 고친버그 47 남은 한계(W1 하루 근무 변경) 고침 반영 뒤 다시 빌드, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc22는 검사반 W1~W4 판( 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
+| iOS | 빌드 **29** (`npm run testflight` [직접] — 47 남은 한계 고침 포함. 24~28도 TestFlight에 있으나 제출은 29로. 28은 W4 판). 미니에 28을 Release 개발 서명으로 직접 설치 [직접] |
+| AAB | `~/Desktop/교대알람-1.6.6-vc23.aab` (vc22 파일 지움 [직접]). 아래 "47 남은 한계 고침" 참고. (vc22 때: 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
 | 스토어 상태(12-09 조회) | Play production 1.6.4 vc17 completed, App Store 1.6.5 READY_FOR_SALE — **두 스토어 모두 심사 중인 판 없음** [직접] |
 
 ## 1.6.6에 든 것
@@ -83,7 +83,7 @@ e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없
 
 | 칸 | 찾은 것 | 처리 |
 |---|---|---|
-| **W1** | 고친버그 47 보강 — JS `showRepNotification`은 expo-notifications가 앱 RESUMED일 때만 `handleNotification`을 불러(ExpoHandlingDelegate) 앱이 뒤에 있을 때(실제 버그 상황) 안 먹음. 메인 울림 중 +1/+2분 Expo 보조 알림이 [끄기] 줄을 밀어냄 | ✓ 고침(사용자 결정 "폰 쓰는 중에만 막기"). `AlarmService.scheduleExpoRepGuard`: 울림 시작 때 보조 알림(grp_{시}_{분}_rep1·2) 시각 5초 전 판단을 걸어 두고, 그때 **메인이 같은 묶음을 울리는 중 + 폰 사용 중(화면 켜짐·잠금 풀림)**이면 그 한 칸만 `NotificationsService.removeScheduledNotifications`(세이람 ExpoTwin 방식). 화면 꺼짐·잠금이면 그대로(워치 재진동·전체 화면). 메인 프로세스가 죽으면 Handler도 사라져 아무것도 안 지움 → 예비 그대로. 끄기·스누즈·onDestroy(`onRingingEnded`)에서 판단을 거둠. 단일 진입점과의 관계: 묶음 전체 취소는 여전히 `cancelRepSeries`뿐, 여기는 "울릴 차례인 한 칸"만(나머지는 예비로 남겨야 해서) — Android 보조는 2칸뿐이라 iOS REP_MAX 문제와 무관(core.ts·AlarmService 주석). 한계: 하루 근무 변경으로 시각이 바뀐 알람은 묶음 키(원래 시각)와 본문 시각이 달라 못 지움 → 예전처럼 보조 알림이 올라옴(덜 막는 쪽). 정적 ⑪ |
+| **W1** | 고친버그 47 보강 — JS `showRepNotification`은 expo-notifications가 앱 RESUMED일 때만 `handleNotification`을 불러(ExpoHandlingDelegate) 앱이 뒤에 있을 때(실제 버그 상황) 안 먹음. 메인 울림 중 +1/+2분 Expo 보조 알림이 [끄기] 줄을 밀어냄 | ✓ 고침(사용자 결정 "폰 쓰는 중에만 막기"). `AlarmService.scheduleExpoRepGuard`: 울림 시작 때 보조 알림(grp_{시}_{분}_rep1·2) 시각 5초 전 판단을 걸어 두고, 그때 **메인이 같은 묶음을 울리는 중 + 폰 사용 중(화면 켜짐·잠금 풀림)**이면 그 한 칸만 `NotificationsService.removeScheduledNotifications`(세이람 ExpoTwin 방식). 화면 꺼짐·잠금이면 그대로(워치 재진동·전체 화면). 메인 프로세스가 죽으면 Handler도 사라져 아무것도 안 지움 → 예비 그대로. 끄기·스누즈·onDestroy(`onRingingEnded`)에서 판단을 거둠. 단일 진입점과의 관계: 묶음 전체 취소는 여전히 `cancelRepSeries`뿐, 여기는 "울릴 차례인 한 칸"만(나머지는 예비로 남겨야 해서) — Android 보조는 2칸뿐이라 iOS REP_MAX 문제와 무관(core.ts·AlarmService 주석). ~~한계: 하루 근무 변경으로 시각이 바뀐 알람은 못 지움~~ → **12-09 밤 고침(vc23·iOS 29, 아래 "47 남은 한계 고침")**. 정적 ⑪ |
 | **W2** | `isStaleRing`이 오래된 끈 기록(10분 보관)도 씀 — 시계를 뒤로 돌리면 정상 울림을 버릴 수 있음 | ✓ 끈 기록은 3분만 유효(`STOPPED_VALID_MS`), 지금이 끈 시각보다 앞(시계 뒤로)이면 무시. 정적 ⑫ |
 | **W3** | 늦은 울림을 버릴 때 다른 알람이 울리는 중이어도 `START_NOT_STICKY` → 울림 서비스의 재시작 설정이 바뀜 | ✓ 울리는 중이면 `START_STICKY` 유지. 정적 ⑫ |
 | **W4** | iOS `listAlarmKit()`가 오류를 `[]`로 삼켜 한 번 알람 끄기 판정이 "예약 없음 = 울리고 끝남"으로 읽을 수 있음 | ✓ `listAlarmKitOrNull()`(오류 null) 추가, `firedOnceAlarmIds`는 AlarmKit 경로에서 null이면 아무것도 안 끔. 시작 판정·앱 복귀 판정 둘 다 새 함수. 다른 호출부(재예약·스누즈 목록·개발 보고)는 `listAlarmKit()` 그대로 빈 배열. logic once-fired W4 3건(먼저 레드) · 정적 ⑬ |
@@ -105,6 +105,27 @@ TDD: ⑪⑫⑬·once-fired W4를 먼저 넣고 FAIL 확인(정적 118/4) → 고
 원상복구: 두 기기 appops VIBRATE·SYSTEM_ALERT_WINDOW 모두 allow(시험 전과 같음), `clearTestAlarms`로 시험 알람 지움, 대기 예약 0건 [직접]. 시험 중 실수: 32 첫 끄기 시험 2번은 같은 딥링크 주소라 알람이 안 만들어졌고 그 자리를 눌러 YouTube 알림 본문이 한 번 눌렸음(결과에서 뺌). ③ 첫 판 뒤 자동 끄기 좌표가 묶인 알림(그룹)에 맞지 않아 다음 판 알람이 앞 울림을 이어받음 — 손으로 끔. 32에서 한때 맨 위가 사진첩(albummory)이었음 — 다른 창이 쓰던 것으로 보임.
 iOS 미니(1.6.6(28) Release 개발 서명 설치): 무음 '한 번' 테스트 알람 19:01 AlarmKit 울림 → 배너 [중단] → 앱 열자 꺼짐, AlarmKit 예약 0 — W4 기본 흐름 회귀 없음. `clearTestAlarms`로 지움(알람 0·Expo 0·AlarmKit 0) [직접]. W4의 "목록 오류" 경로 자체는 기기에서 만들 수 없어 logic-tests로만 확인.
 
+## 고친버그 47 남은 한계 고침 (12-09 밤, 사용자 결정 "1.6.6에 고침") — vc23·iOS 29
+
+| 칸 | 내용 |
+|---|---|
+| 원인 | W1 지킴이가 보조 칸을 **본문 맨 앞 HH:MM**으로 찾았다. 하루 근무 변경 날은 네이티브 본문이 원래 시각(묶음 키를 맞추려고 일부러)이라, 보조 시각을 "원래 시각 +1분"으로 계산해 실제 보조(바뀐 시각 +1분)를 못 지웠다. 같은 분에 다른 묶음 알람이 울리면 남의 묶음을 지울 수도 있었다 |
+| 고침 | 실제 예약 정보로 찾는다 — 울림 인텐트의 `triggerAt`(이번 울림 예약 시각, 옛 예약이면 `fireAt`)·`baseAlarmId`와, Expo가 저장한 예약 알림(`SharedPreferencesNotificationsStore`)의 예약 시각·`data.repIndex`·`data.alarmIds`가 맞는 `grp_*` 칸만 `removeScheduledNotifications`. 규칙은 JS `src/utils/repGuard.ts expoRepBelongsToRing` = Kotlin `AlarmService.expoRepMatchesRing`(예약 시각 = 울림 시각 + 칸 × 60초 ±1초, 울린 알람 id ∈ alarmIds). 보조 계획·칸(`groupRepPlan`·`repSlots`)도 repGuard로 옮겨 core.ts `scheduleGroupReps`·`scheduleRepSeries`가 그대로 씀(단일 소스). 지킴이는 울림마다 쌓고 울림 끝(`onRingingEnded`)에 거둠. 미리 알림(id#preN)은 교대알람에 없는 기능(세이람 것) — 해당 없음 [직접 grep] |
+| TDD | logic `rep-guard.test.js` 20건 먼저(모듈 없음 레드) — 평소 시각·하루 근무 변경(07:00→09:30)·야간 퇴근(근무일 다음 날 06:00)·같은 분 다른 묶음 두 개(남의 칸 안 찾음)·같은 묶음 두 알람·섞인 묶음·스누즈·grp 아님. 정적 ⑪에 (d) 12항목(본문 시각으로 찾지 않음·triggerAt·Kotlin 판정 항목·간격/오차 JS=Kotlin·core가 repGuard 씀) 먼저 레드(121/1) → 고침 → 정적 **122/0**·logic **730/0**·i18n 누락 없음·tsc 기존 1건 [직접] |
+| 개발 링크 | `testOverride=<분>` 추가 — 매일 '출근' 테스트 알람(원래 시각 = 지금+분+2시간)에 오늘만 대근으로 지금+분. 잠금 키(DEV_LINK_KEY) 없으면 무시. `clearTestAlarms`가 그날 변경도 지움(변경 먼저·알람 나중 — 순서를 거꾸로 하면 재예약 경쟁으로 새 알람이 안 걸리는 것을 32에서 한 번 겪고 고침) |
+
+기기 시험 vc23(무음 — appops VIBRATE ignore·SYSTEM_ALERT_WINDOW deny, 앱은 뒤로 나간 뒤 설정 앱 앞 = 폰 사용 중·앱이 뒤인 실제 상황) [직접]:
+| 시험 | 32(RF9R3049REV) | 노트(R3CM909QRGK) |
+|---|---|---|
+| ① 하루 근무 변경 날 알람(원래 22:10 → 오늘 20:10, `testOverride=2`) 폰 사용 중 | ✓ 1/1 — 20:10:55 `expo rep cancelled (phone in use) [grp_22_10_rep1]`, 20:11:55 `[grp_22_10_rep2]`, +68·+128초 알림 줄에 grp_* 없음(예전 규칙이면 22:11에 판단해 못 지움) | ✓ 1/1 — 원래 22:20 → 20:20, `grp_22_20_rep1·rep2` 취소, 알림 줄 grp_* 없음 |
+| ② 같은 날 알람, +30초 화면 끔 | ✓ 1/1 — `expo rep kept as backup rep1·rep2`, +68초 `grp_22_15_rep1`·+128초 rep1·rep2 알림 줄에 올라옴(예비 그대로) | 안 함(축약) |
+| ③ 평소 알람 회귀(`testAlarm=2`, 20:20) 폰 사용 중 | ✓ 1/1 — `grp_20_20_rep1·rep2` 취소, 알림 줄 grp_* 없음 | (①로 갈음) |
+| 기기 스위트(vc23) | **124/0** | **124/0** |
+| crash 버퍼 | 0 | 0 |
+
+원상복구: 두 기기 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 근무 변경 지움, 대기 예약 0·울림 서비스 0 [직접]. 시험 전 맨 앞은 두 기기 모두 런처(세이람 울림 없음).
+시험 중 겪은 것: 32 첫 `testOverride`는 알람을 먼저 더하고 변경을 나중에 걸어, 변경 쪽 재예약(새 알람 없는 목록)이 마지막 세대가 되어 아무것도 예약되지 않았다 — 개발 링크 순서를 바꿔 다시 빌드(같은 vc23). 사용자 화면에서 한 번에 둘을 바꾸는 길은 없어 앱 동작 문제는 아님 [추정]. 앱을 앞에 둔 채 울리면 울림 화면이 앞으로 와 JS 재예약이 보조를 먼저 지워 `expo rep none matched`(지울 것 없음)로 끝남 — 그래서 시험은 뒤로가기로 앱을 닫은 뒤 설정 앱을 열고 했다.
+
 ## 기기별
 
 - **32(RF9R3049REV, Android 13)**: vc18 덮어 설치, 스위트 118/0, 다른 앱 위 울림·홈·뒤로·끄기·재울림 없음, crash 0. 다른 창이 세이람·사진첩을 쓰던 중이라(맨 앞 세이람/사진첩 MainActivity — 울림 화면 아님) 짧게만 씀.
@@ -115,7 +136,7 @@ iOS 미니(1.6.6(28) Release 개발 서명 설치): 무음 '한 번' 테스트 �
 
 ## 남은 일(숨기지 않음 — 사용자 결정 필요)
 
-1. ~~고친버그 47~~ → 12-09 오후 고침(위 표). 단 기기에서 보조 울림 경로를 실제로 타 보지는 못함(JS 재예약이 먼저 지움).
+1. ~~고친버그 47~~ → 12-09 오후 고침(위 표). 단 기기에서 보조 울림 경로를 실제로 타 보지는 못함(JS 재예약이 먼저 지움). 12-09 밤 W1 하루 근무 변경 한계도 고침(vc23·iOS 29).
 2. ~~고친버그 23~~ → 고침(위 표).
 3. ~~'광고 없음' 문구~~ → 9개 언어에서 뺌. Play Console '광고 포함' 선언 상태는 사용자 확인 필요.
 4. 8에서 앱 실행 확인(사람이 직접), 보안 잠금 위·iOS 잠금 화면 전체 화면 울림(기기 한계).

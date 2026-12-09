@@ -8,6 +8,7 @@ import { scheduleNative } from './android';
 import { weekdaySlotId, mainNativeId } from './alarmIds';
 import { isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
+import { groupRepPlan, repSlots } from '../repGuard';
 import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly } from './alarmkit';
 import { getAlarmDefaults } from '../../hooks/useAlarmDefaults';
 // ⚠️ 이 파일엔 지역 변수 t(시각 객체)가 있어 번역 함수는 tr로 가져온다
@@ -317,14 +318,17 @@ export async function scheduleRepSeries(
   next: Date, count: number, gen?: number,
 ) {
   const intervalMs = (Platform.OS === 'ios' ? IOS_REP_INTERVAL_SEC : 60) * 1000;
-  for (let i = 1; i <= count; i++) {
+  // 칸(식별자·예약 시각)은 repGuard.repSlots 한 곳에서 — Android 네이티브 지킴이(AlarmService.expoRepMatchesRing)가
+  // 같은 규칙(예약 시각 = 울림 시각 + repIndex × 60초, data.repIndex·alarmIds)으로 "이 울림의 칸"을 찾는다(고친버그 47)
+  for (const slot of repSlots(idBase, next, count, intervalMs)) {
     if (isStaleGen(gen)) return;
+    const i = slot.repIndex;
     await Notifications.scheduleNotificationAsync({
-      identifier: `${idBase}_rep${i}`,
+      identifier: slot.identifier,
       content: { ...base, data: { ...data, isRepeat: true, repIndex: i, isLast: i === count } },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(next.getTime() + i * intervalMs),
+        date: new Date(slot.at),
       },
     });
   }
@@ -337,12 +341,11 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
   const active = group.filter(a => a.active && !usesAlarmKit(a, isAlarmKitMode()));
   if (!active.length || count <= 0) return;
 
+  // 묶음 키(원래 시각)·기준 울림 시각(하루 근무 변경·자정 넘는 퇴근 반영)·알람 id — repGuard.groupRepPlan 한 곳에서(고친버그 47)
+  const plan = groupRepPlan(active, overrides);
+  if (!plan) return;
+  const { gkey, next } = plan;
   const [first] = active;
-  const gkey = `${first.hour}_${first.min}`;
-
-  const nextDates = active.map(a => getNextFireDate(a, overrides)).filter(Boolean) as Date[];
-  if (!nextDates.length) return;
-  const next = new Date(Math.min(...nextDates.map(d => d.getTime())));
 
   // 묶음 라벨: 알람이 여러 개면 합침
   const label = active.length === 1
@@ -361,8 +364,9 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
     ...iosInterruption,
   } as Notifications.NotificationContentInput;
 
-  await scheduleRepSeries(`grp_${gkey}`, repBase, {
-    alarmIds: active.map(a => a.id),
+  await scheduleRepSeries(plan.idBase, repBase, {
+    // 네이티브 지킴이가 "이 울림의 칸"인지 볼 때 쓴다(울린 알람 id가 여기 있어야 지운다) — 빼지 말 것
+    alarmIds: plan.alarmIds,
     // 단일 알람이면 alarmId도 넣는다 — 수신 리스너의 '한 번' 알람 마지막 보조 자동 비활성화가
     // data.alarmId를 보는데, alarmIds만 있으면 그 조건이 항상 거짓이라 불발됐다.
     alarmId: active.length === 1 ? active[0].id : undefined,
