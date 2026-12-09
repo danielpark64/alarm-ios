@@ -173,6 +173,8 @@ iOS 미니(1.6.6(30) Release 개발 서명): `testOverride=2`(원래 22:56 → 2
 
 원상복구: 32·노트 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 변경 지움, 대기 예약 0 [직접]. 시험 전 맨 앞: 32·노트 런처(세이람 울림 없음).
 
+iOS 미니(1.6.6(31), devicectl로 버전 확인) 무음 AlarmKit 2/2 [직접]: `testAlarm=2`(한 번 21:50)·`testWeekly=4`(요일 21:52) 각각 배너 울림 → 배너 [중단](Button `xmark`) → 21:54:47까지 다시 울림·배너 없음, 알림 센터에 교대알람 항목 없음 → 앱 열자 한 번 알람 **꺼짐**, 요일 알람 켜짐·AlarmKit `weekly 21:52` 1건(다음 주)만, Expo 대기 0·presented 0 → `clearTestAlarms` 뒤 알람 0·Expo 0·AlarmKit 0(시험 전도 0). 캡처 `166-vc25-미니-31-2차-*.png`. ⚠ 1차(21:40·21:41)는 자동화가 `tap '중단'`(라벨 포함 검색)으로 배너 X가 아닌 다른 요소를 눌러 끄기 실패 → 한 번 알람이 7분 넘게 alerting으로 남았고(배너는 앱을 앞으로 가져온 뒤 사라지고 잠금화면 라이브 활동만 남음, 버튼 없음), **그 사이 21:41 요일 알람은 울리지 않고 다음 주로 넘어감**(AlarmKit이 한 번에 하나만 울리는 것으로 보임 [추정]) — 앱 결함 아님, 시험 도구 문제(다음부터 Button `xmark`로 누를 것). 1차는 `clearTestAlarms`로 끔.
+
 ## 기기별
 
 - **32(RF9R3049REV, Android 13)**: vc18 덮어 설치, 스위트 118/0, 다른 앱 위 울림·홈·뒤로·끄기·재울림 없음, crash 0. 다른 창이 세이람·사진첩을 쓰던 중이라(맨 앞 세이람/사진첩 MainActivity — 울림 화면 아님) 짧게만 씀.
