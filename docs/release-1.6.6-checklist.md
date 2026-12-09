@@ -8,14 +8,16 @@
 | 항목 | 값 |
 |---|---|
 | 버전 | 1.6.6 (app.json·iOS MARKETING_VERSION·Android versionName) |
-| Android | versionCode **19** (12-09 오후 47·23·광고 문구 반영 뒤 다시 빌드. Play 최대 17 [직접]) |
-| iOS | 빌드 **25** (`npm run testflight` 업로드 완료 [직접]. 24도 TestFlight에 있으나 47·23 반영 전 판 — 제출은 25로). 미니에 25를 Release 개발 서명으로 직접 설치 [직접] |
-| AAB | `~/Desktop/교대알람-1.6.6-vc19.aab` (vc18 파일 지움 [직접]) |
+| Android | versionCode **20** (12-09 저녁 배너 @susu/common v1.1.5 반영 뒤 다시 빌드. vc19는 47·23·광고 문구 판. Play 최대 17 [직접]) |
+| iOS | 빌드 **26** (`npm run testflight` 업로드 완료 [직접], main.jsbundle이 25와 다름 확인 [직접]. 24·25도 TestFlight에 있으나 배너 v1.1.5 전 판 — 제출은 26으로). 미니에 26을 Release 개발 서명으로 직접 설치 |
+| AAB | `~/Desktop/교대알람-1.6.6-vc20.aab` (vc19 파일 지움 [직접]) |
 | 스토어 상태(12-09 조회) | Play production 1.6.4 vc17 completed, App Store 1.6.5 READY_FOR_SALE — **두 스토어 모두 심사 중인 판 없음** [직접] |
 
 ## 1.6.6에 든 것
 
-e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없는 달은 마지막 날 · 57db392/d8c175c 홍보 배너 공용 묶음 @susu/common v1.1.4 · a361741 스플래시 안 걷힘(고친버그 56) · **398800d iOS '한 번' 알람이 울린 날 켜짐으로 남던 문제(B)** · 2fad5ba 개발 링크 testWeekly · 스토어 03장 8개 언어(final8, 미업로드) · 스토어 설명 변경 준비(A, 미반영).
+e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없는 달은 마지막 날 · 57db392/d8c175c 홍보 배너 공용 묶음 @susu/common **v1.1.5**(제목·부제 2줄까지, 작은 화면 독·프 잘림 고침 — 12-09 저녁) · a361741 스플래시 안 걷힘(고친버그 56) · **398800d iOS '한 번' 알람이 울린 날 켜짐으로 남던 문제(B)** · 2fad5ba 개발 링크 testWeekly · 스토어 03장 8개 언어(final8, 미업로드) · 스토어 설명 변경 준비(A, 미반영).
+
+**12-09 저녁 배너 v1.1.5 확인 [직접]:** SE(작은 화면) 독일어·프랑스어 가장 긴 세이람 슬라이드 2줄·잘림 없음, 32 독일어 2줄, 한국어 17 Pro 사진첩 슬라이드 상자 크기 같음(글줄만 1pt 안팎), 큰 글자(XXXL) 한국어 그대로 — `~/Desktop/스크린샷/166-배너115-*.png`. 접근성 큰 글자(AX-L)에선 빈 알람 화면이 커져 배너가 스크롤 아래로 내려감(목록 ScrollView 안이라 내려서 보임, 배너 자체 문제 아님). 스토어 03 de는 배너 상자 3pt 커짐 — 다시 만들지는 메인 결정.
 
 ## 1. 시작하기 전
 
@@ -41,7 +43,7 @@ e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없
 | 9개 언어 문구 | ✓ | `node scripts/i18n-keys.js --check` 누락 없음(461키·8언어) [직접]. B는 새 문구 없음. 배너 9개 언어는 12-08 확인분(HANDOFF) |
 | 새 권한 | ✓ 없음 | AndroidManifest 1.6.4 이후 변경 없음, app.json 권한 변경 없음 [직접 — git diff] |
 | 저장·메모리·배터리 | ✓ | B는 앱 시작·앞으로 올 때 AlarmKit 목록 한 번 읽기(켜진 '한 번' 알람이 있을 때만) [직접 — 코드] |
-| 자동 검사·검사반 | ✓ / ⚠ | **vc19: 정적 118/0, logic-tests 707/0, i18n 누락 없음, tsc 새 오류 0(기존 Reactotron 1건), 기기 스위트 32 120/0·노트 120/0** [직접]. (vc18 때: 정적 116/0, logic-tests 702/0(once-fired 15건 포함, 먼저 레드 확인), tsc 새 오류 0(기존 Reactotron 1건) [직접]. 기기 스위트 32 **118/0**, 노트 **118/0** [직접]. ⚠ verify-fix·alarm-logic 에이전트는 이 창이 부르지 않음(관리 판정 때 필요하면 부를 것) |
+| 자동 검사·검사반 | ✓ / ⚠ | **vc20(배너 v1.1.5): 정적 118/0, logic-tests 707/0, i18n 누락 없음, tsc 새 오류 0(기존 Reactotron 1건), 기기 스위트 32 120/0·노트 120/0** [직접]. vc19: 정적 118/0, logic-tests 707/0, i18n 누락 없음, tsc 새 오류 0(기존 Reactotron 1건), 기기 스위트 32 120/0·노트 120/0** [직접]. (vc18 때: 정적 116/0, logic-tests 702/0(once-fired 15건 포함, 먼저 레드 확인), tsc 새 오류 0(기존 Reactotron 1건) [직접]. 기기 스위트 32 **118/0**, 노트 **118/0** [직접]. ⚠ verify-fix·alarm-logic 에이전트는 이 창이 부르지 않음(관리 판정 때 필요하면 부를 것) |
 | 실기기 한국어 화면 | ✓ | Android 노트·32 한국어 알람 목록·울림 카드 캡처, iOS 미니 한국어 알람 목록(배너 4장 — 후원 없음) [직접] |
 | Android 낮은 버전(노트, 12) + `logcat -b crash` | ✓ | 노트에서 울림·끄기·꺼 둔 알람 시험, `logcat -b crash` 0줄(32도 0줄) [직접] |
 
@@ -61,8 +63,8 @@ e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없
 
 | 칸 | 결과 | 근거 |
 |---|---|---|
-| 버전·빌드 번호 | ✓ | 1.6.6 / vc19 / iOS 25 |
-| iOS TestFlight | ✓ | `npm run testflight` 1.6.6(25) 업로드 완료(EXIT 0, 12-09 오후) [직접]. ASC 처리(VALID)는 10~30분 뒤 — 처리 완료까지는 확인 못 함 |
+| 버전·빌드 번호 | ✓ | 1.6.6 / vc20 / iOS 26 |
+| iOS TestFlight | ✓ | `npm run testflight` 1.6.6(26) 업로드 완료(EXIT 0, 12-09 저녁) [직접]. (25는 12-09 오후) ASC 처리(VALID)는 10~30분 뒤 — 처리 완료까지는 확인 못 함 |
 | 출시 노트 9개 언어 | ✓ | "작은 버그를 수정했어요" 한 줄, 세이람 1.2.5 문구 그대로 — `store-assets/listings/release-1.6.6.json`(App Store 15개 로캘 배치 `_asc_locales`)·`release-1.6.6.md`(Play 블록, play-upload.mjs 형식) |
 | 스토어 설명·스크린샷 | ✓ 준비 / 미반영 | **A(스토어 설명, 사용자 승인분)**: 원본 `store-assets/aso/draft-2026-11-29.json`·`<lang>-full-2026-11-29.txt` → App Store 15개 로캘 `store-assets/asc/1.6.6/<로캘>.json`(이름·부제·키워드·설명·새 기능) + `store-assets/aso/asc-1.6.6-metadata.json`, Play 9개 언어 `store-assets/aso/play-listing-1.6.6.json`. 길이 재확인: 이름·부제 최대 30/30(de·es·en 꽉 참), 키워드 최대 91/100, 짧은 설명 최대 80/80(es·de), 긴 설명 최대 3286/4000(fr, Play API 셈) — 넘는 것 0 [직접]. **App Store 설명은 이모지를 뺌**(본부 appstore-제출.md "설명에 이모지 금지" — 원본 글은 줄 앞마다 이모지), Play 긴 설명은 승인 글 그대로(이모지 유지). 반영 명령(사용자 "올려" 뒤): iOS `node scripts/asc-version.mjs prep IOS 1.6.6 24 store-assets/asc/1.6.6`(버전 만들기·빌드 붙이기·15개 로캘 글·이름/부제·심사 메모, 제출 아님), Play `node scripts/play-listing.mjs store-assets/aso/play-listing-1.6.6.json --go`(지금은 비교만 돌려 9개 언어 모두 "바뀜" 확인 [직접]). **스크린샷**: 03장 8개 언어 final8 다시 만듦(미업로드, 12-09 HANDOFF) — 함께 올릴 것 |
 | 새 버전 안내가 빌드에 들어 있는가 | ✓ | `app/index.tsx`의 useAppUpdatePrompt·UpdatePrompt, iOS Podfile.lock에 AppUpdate·SusuCommon pod, testflight.sh의 pod 가드 [직접 — 코드]. 창이 실제로 뜨는지는 스토어 판(1.6.5)이 깔린 기기에서 1.6.6 공개 뒤에만 볼 수 있음 |
