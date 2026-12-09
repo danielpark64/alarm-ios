@@ -18,7 +18,7 @@ const SUSU_PROMO = 'node_modules/@susu/common/src/promo/promoSlides.ts';
 if (fs.existsSync(path.join(ROOT, SUSU_PROMO))) emit(SUSU_PROMO, 'susu-common/promo/promoSlides.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/calendarZoom.ts'))) emit('src/utils/calendarZoom.ts');
 if (fs.existsSync(path.join(ROOT, 'src/utils/alarmkitRoute.ts'))) emit('src/utils/alarmkitRoute.ts');
-for (const f of ['monthScroll', 'shiftShareLink', 'alarmScreenAsk', 'alarmResponse', 'appUpdate', 'ringCard', 'snoozeCheck', 'repGuard']) if (fs.existsSync(path.join(ROOT, `src/utils/${f}.ts`))) emit(`src/utils/${f}.ts`);
+for (const f of ['monthScroll', 'shiftShareLink', 'alarmScreenAsk', 'alarmResponse', 'appUpdate', 'ringCard', 'snoozeCheck', 'repGuard', 'ringingModals']) if (fs.existsSync(path.join(ROOT, `src/utils/${f}.ts`))) emit(`src/utils/${f}.ts`);
 // i18n은 순수 모듈(.ts)만 — index.tsx(React·AsyncStorage)는 제외한다. utils는 '../i18n/translate'만 가져온다.
 for (const dir of ['src/i18n', 'src/i18n/locales']) {
   if (!fs.existsSync(path.join(ROOT, dir))) continue;
@@ -40,7 +40,7 @@ global.withNow = (iso, fn) => {
 };
 const opt = rel => { const p = path.join(OUT, rel); return fs.existsSync(p) ? require(p) : null; };
 // 테스트가 직접 들여다볼 모듈들(없으면 null)
-const M = { holidays: opt('src/constants/holidays.js'), solarTerms: opt('src/constants/solarTerms.js'), translate: opt('src/i18n/translate.js'), lang: I18N, constants: opt('src/constants/index.js'), presets: opt('src/constants/shiftPresets.js'), sayramShare: opt('src/utils/sayramShare.js'), iosWidget: opt('src/utils/iosWidget.js'), promoSlides: opt('susu-common/promo/promoSlides.js'), calendarZoom: opt('src/utils/calendarZoom.js'), alarmkitRoute: opt('src/utils/alarmkitRoute.js'), monthScroll: opt('src/utils/monthScroll.js'), shiftShareLink: opt('src/utils/shiftShareLink.js'), alarmScreenAsk: opt('src/utils/alarmScreenAsk.js'), alarmResponse: opt('src/utils/alarmResponse.js'), appUpdate: opt('src/utils/appUpdate.js'), ringCard: opt('src/utils/ringCard.js'), snoozeCheck: opt('src/utils/snoozeCheck.js'), repGuard: opt('src/utils/repGuard.js'), appInfo: opt('src/constants/appInfo.js') };
+const M = { holidays: opt('src/constants/holidays.js'), solarTerms: opt('src/constants/solarTerms.js'), translate: opt('src/i18n/translate.js'), lang: I18N, constants: opt('src/constants/index.js'), presets: opt('src/constants/shiftPresets.js'), sayramShare: opt('src/utils/sayramShare.js'), iosWidget: opt('src/utils/iosWidget.js'), promoSlides: opt('susu-common/promo/promoSlides.js'), calendarZoom: opt('src/utils/calendarZoom.js'), alarmkitRoute: opt('src/utils/alarmkitRoute.js'), monthScroll: opt('src/utils/monthScroll.js'), shiftShareLink: opt('src/utils/shiftShareLink.js'), alarmScreenAsk: opt('src/utils/alarmScreenAsk.js'), alarmResponse: opt('src/utils/alarmResponse.js'), appUpdate: opt('src/utils/appUpdate.js'), ringCard: opt('src/utils/ringCard.js'), snoozeCheck: opt('src/utils/snoozeCheck.js'), repGuard: opt('src/utils/repGuard.js'), ringingModals: opt('src/utils/ringingModals.js'), appInfo: opt('src/constants/appInfo.js') };
 for (const f of fs.readdirSync(__dirname).filter(f => /\.test\.js$/.test(f)).sort()) { setLang('ko'); require(path.join(__dirname, f))(U, M); }
 try { fs.rmSync(OUT, { recursive: true, force: true }); } catch {}
 console.log(`logic-tests: ${pass} 통과 / ${fail} 실패`);

@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, View, TouchableOpacity } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { CYCLE_PRESETS } from '../../constants';
 import { useColors } from '../../hooks/useTheme';
@@ -48,6 +49,7 @@ export function CycleRestControls({ rm, cd, setCd, rd, setRd, sd, setShowCal, vi
   const [, m, d] = sd.split('-').map(Number);
   const [cdPre, cdPost] = splitN(rm === 'rest' ? t('{n}일 알람') : t('{n}일마다'));
   const [rdPre, rdPost] = splitN(t('{n}일 휴식'));
+  useCloseOnRinging(visible, onClose); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — 훅이라 아래 조건부 return보다 먼저
 
   // Modal 엘리먼트 자체를 visible로 조건부 마운트 — <Modal visible={visible}>로 계속 마운트해둔 채
   // prop만 토글하면 iOS에서 한 번 닫힌 뒤 다시 안 열리는 경우가 있어(재현됨), 매번 새로 마운트해서

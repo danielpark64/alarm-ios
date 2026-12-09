@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Modal, View, TouchableOpacity, ScrollView } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColors } from '../../hooks/useTheme';
@@ -26,6 +27,7 @@ export function ToneSelector({ tone, setTone, disabled }: Props) {
   const insets = useSafeAreaInsets();
 
   const close = () => { stopTonePreview(); setOpen(false); };
+  useCloseOnRinging(open, close); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — 미리듣기도 멈춘다
   // 폼이 사라질 때(저장·취소) 미리듣기가 남아 울리지 않게
   useEffect(() => () => stopTonePreview(), []);
 

@@ -2,6 +2,7 @@ import ExpoModulesCore
 import Foundation
 import AVFoundation
 import SwiftUI
+import UIKit
 #if canImport(AlarmKit)
 import AlarmKit
 import ActivityKit
@@ -150,6 +151,17 @@ public class AlarmappAlarmKitModule: Module {
       #endif
       return 0
     }
+
+    // 1.6.6(12-09) 울림 카드를 띄우기 전에 떠 있는 창(Alert·공유 창·RN 모달)을 전부 닫는다 — iOS는 떠 있는 창 위로
+    // 울림 카드(RN Modal)를 조용히 못 띄워 끌 곳이 없었다. RN 모달은 JS(useCloseOnRinging)가 먼저 상태로 닫고, 여기서는
+    // 남은 네이티브 창까지 애니메이션 없이 걷어 낸다. 반환: 닫은 창이 있었는지.
+    AsyncFunction("dismissPresented") { () -> Bool in
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let win = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+      guard let root = win?.rootViewController, root.presentedViewController != nil else { return false }
+      root.dismiss(animated: false)
+      return true
+    }.runOnQueue(.main)
 
     // 앱이 앞에 있는 동안 울림이 시작·끝나는 것을 JS에 알린다(본문 없음 — JS가 listScheduled로 다시 읽는다).
     Events("onAlarmsUpdated")

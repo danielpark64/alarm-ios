@@ -37,6 +37,7 @@ import { HelpScreen } from '../src/components/Help/HelpScreen';
 import { BottomNav, HomeTab } from '../src/components/Home/BottomNav';
 import { AlarmForm, AlarmFormHandle } from '../src/components/AlarmForm';
 import { AlarmRinging } from '../src/components/AlarmRinging';
+import { useRingCardGate } from '../src/hooks/useRingCardGate';
 import { CycleAlarmTutorial, SpotlightRect } from '../src/components/Tutorial/CycleAlarmTutorial';
 import { RotationTutorialEvent } from '../src/components/AlarmForm/RotationWizard';
 import { cycleTutorialStepsKo, rotationTutorialStepsKo } from '../src/content/tutorialSteps.ko';
@@ -55,6 +56,8 @@ export default function App() {
   const shiftShare = useShiftShare(); // 근무표 보내기(설정 항목)·받기 신호 — 받은 근무는 [공유] 탭에서만 쓴다
   useHolidaySync();
   const { notifGranted, requestPermission, overlayGranted, requestOverlayPermission, tick, ringing, stopRinging, snoozeRinging, startupPermsDone } = useAlarmNotifications(alarms, updateAlarm, loaded);
+  // 울림 카드 관문(1.6.6) — 울리면 열린 모달을 닫고 카드를 띄운다. iOS 일반(Expo) 알림은 카드를 안 그리니 대상 아님
+  const ringCard = useRingCardGate(!!ringing && (Platform.OS === 'android' || ringing.source === 'alarmkit'));
   // 알람 화면 권한 안내(3일에 한 번) — Android 14+ 전체 화면 알림, iOS 26+ AlarmKit 거부. 표시 권한이 꺼져 있으면
   // 아래 showOverlayPrompt가 먼저 묻고 이건 묻지 않는다(창 두 개가 겹치지 않게).
   // 1.6.2: 알람 저장 직후에도 꺼진 허용(알림·다른 앱 위에 표시·전체 화면 알림)을 한 실행에 한 번 안내 — '다른 앱 위에 표시'는 아래 같은 안내 창을 쓴다
@@ -800,10 +803,13 @@ export default function App() {
         </>
       )}
 
-      {/* 알람 울림 모달 (포그라운드) — Android, 그리고 iOS AlarmKit이 울리는 중 앱을 열었을 때(1.6.6: 시스템 배너가 사라져 끌 곳이 없었다) */}
+      {/* 알람 울림 모달 (포그라운드) — Android, 그리고 iOS AlarmKit이 울리는 중 앱을 열었을 때(1.6.6: 시스템 배너가 사라져 끌 곳이 없었다).
+          1.6.6: 다른 모달이 열린 채 울리면 iOS가 이 카드를 무시했다 — useRingCardGate가 열린 모달을 닫고 띄우며, 안 뜨면 다시 띄운다(key). */}
       {(Platform.OS === 'android' || ringing?.source === 'alarmkit') && (
         <AlarmRinging
-          visible={!!ringing}
+          key={ringCard.key}
+          visible={ringCard.visible}
+          onShow={ringCard.onShow}
           title={ringing?.title ?? ''}
           body={ringing?.body ?? ''}
           source={ringing?.source ?? 'expo'}

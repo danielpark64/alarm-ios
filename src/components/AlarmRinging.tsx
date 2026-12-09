@@ -16,11 +16,12 @@ interface Props {
   workDate?: string; // 근무일(YYYY-MM-DD) — 카드의 날짜. 없으면 울린 날
   onStop: () => void;
   onSnooze: () => void;
+  onShow?: () => void; // 1.6.6 실제로 화면에 떴는지 — 안 오면 useRingCardGate가 다시 띄운다(iOS)
 }
 
 const REPEAT_INTERVAL_MS = 24000;
 
-export function AlarmRinging({ visible, title, body, source = 'expo', tone, workDate, onStop, onSnooze }: Props) {
+export function AlarmRinging({ visible, title, body, source = 'expo', tone, workDate, onStop, onSnooze, onShow }: Props) {
   const { t } = useT();
   const { width, height } = useWindowDimensions();
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -86,7 +87,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   // 밤하늘 바탕(정적 — 애니메이션·블러 없음, 저사양 32 기준) 위 어둡게 + 가운데 카드. 시간·이모지는 넣지 않는다.
   // 카드 밖을 눌러도 아무 일 없고, 뒤로 가기로도 닫히지 않는다(onRequestClose 무시 — 끄기·다시 알림으로만 닫힘).
   return (
-    <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
+    <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => {}} onShow={onShow}>
       <View style={s.root}>
         {/* 위쪽 은은한 보라 — 겹친 원 세 개로 방사형 그라데이션을 흉내(라이브러리·블러 없이) */}
         <View pointerEvents="none" style={[s.glow, { width: width * 1.6, height: width * 1.6, borderRadius: width * 0.8, left: -width * 0.3, top: -width * 1.05, opacity: 0.55 }]} />

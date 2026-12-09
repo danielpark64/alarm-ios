@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, TouchableOpacity, TextInput, Modal } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { SHIFTS, ShiftPeriod, WorkSegment, DEFAULT_SHIFT_TIMES, DEFAULT_SHIFT_TIME_FALLBACK, REST_COLOR } from '../../constants';
 import { useColors } from '../../hooks/useTheme';
@@ -50,6 +51,12 @@ export function WorkPatternBuilder({ blocks, setBlocks, sd, setShowCal, onDelete
   const [customText, setCustomText] = useState('');
   const [renameIndex, setRenameIndex] = useState<number | null>(null);
   const [addModalVisible, setAddModalVisible] = useState(false);
+  // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — 편집 중 값은 저장하지 않고 취소
+  useCloseOnRinging(menuIndex != null, () => setMenuIndex(null));
+  useCloseOnRinging(dayEditIndex != null, () => setDayEditIndex(null));
+  useCloseOnRinging(customPrompt, () => setCustomPrompt(false));
+  useCloseOnRinging(renameIndex != null, () => setRenameIndex(null));
+  useCloseOnRinging(offworkYNIndex != null, () => setOffworkYNIndex(null));
 
   const updateBlock = (i: number, patch: Partial<WorkSegment>) => {
     setBlocks(prev => prev.map((b, idx) => (idx === i ? { ...b, ...patch } : b)));

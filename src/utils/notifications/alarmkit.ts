@@ -35,6 +35,7 @@ type Native = {
   previewSound?(name: string, ms: number): void;
   failures?(): string[];
   stopPreview?(): void;
+  dismissPresented?(): Promise<boolean>;
 };
 
 // when: 날짜 예약이면 원래 울릴 시각(ms), 요일 반복이면 "weekly HH:MM"(Swift listScheduled)
@@ -168,4 +169,10 @@ export function snoozeAlarmKitAlerting(ids: string[]): Promise<number> {
 export function onAlarmKitUpdated(cb: () => void): () => void {
   if (!native?.addListener || !native.isAvailable()) return () => {};
   try { const sub = native.addListener('onAlarmsUpdated', cb); return () => sub.remove(); } catch { return () => {}; }
+}
+
+// 울림 카드를 띄우기 전에 앱 위에 떠 있는 네이티브 창(Alert·공유 창 등 RN 모달이 아닌 것)을 닫는다(1.6.6, hooks/useRingCardGate).
+// iOS는 떠 있는 창 위로 울림 카드(Modal)를 못 띄운다. 반환: 닫은 창이 있었는지. AlarmKit 예약과 무관해 직렬 큐를 거치지 않는다.
+export async function dismissPresentedForRinging(): Promise<boolean> {
+  try { return (await native?.dismissPresented?.()) === true; } catch { return false; }
 }

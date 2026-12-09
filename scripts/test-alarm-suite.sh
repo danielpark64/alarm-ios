@@ -1359,6 +1359,27 @@ grep -q "ringing?.source === 'alarmkit'" "$ROOT/app/index.tsx" || _RG="$_RG iOS�
 grep -q "source === 'expo'" "$ROOT/src/components/AlarmRinging.tsx" || _RG="$_RG 울림화면이스스로재알림"
 [ -z "$_RG" ] && ok "" || fail "② AlarmKit 앱 안 울림 화면 —$_RG"
 
+# ⑯ 12-09 울리는 중 다른 RN 모달(알람 편집 안 소리·반복 방식·하루 근무 변경 팝업·공유 창 등)이 열려 있으면 iOS가
+#    울림 카드(AlarmRinging, Modal) present를 조용히 무시해 끌 곳이 없었다. 울림이 시작되면 열린 모달을 전부 닫고
+#    (편집 중 내용은 취소 — 알람 우선) Alert·공유 창은 네이티브로 닫은 뒤 카드를 띄우고, onShow가 안 오면 다시 띄운다.
+#    새 <Modal>을 추가하면 같은 파일에 useCloseOnRinging(열림, 닫기)를 그 수만큼 넣어야 이 체크가 통과한다.
+printf "  ③ 울릴 때 열린 모달 전부 닫고 울림 카드(새 모달도 목록에 들어가는지) ... "
+_MD=""
+for _f in $(grep -rlE "<Modal(\s+[A-Za-z]|\s*$)" "$ROOT/src" "$ROOT/app" --include=*.tsx); do
+  case "$_f" in */AlarmRinging.tsx) continue;; esac
+  _nm=$(grep -vE '^\s*(//|\{/\*|\*)' "$_f" | grep -cE "<Modal(\s+[A-Za-z]|\s*$)")
+  _nh=$(grep -vE '^\s*//' "$_f" | grep -c "useCloseOnRinging(")
+  [ "$_nm" -gt 0 ] && [ "$_nh" -lt "$_nm" ] && _MD="$_MD $(basename "$_f")(모달${_nm}·닫기${_nh})"
+done
+grep -q "export function closeModalsForRinging" "$ROOT/src/utils/ringingModals.ts" 2>/dev/null || _MD="$_MD 등록부없음"
+grep -q "registerRingingCloser(" "$ROOT/src/hooks/useCloseOnRinging.ts" 2>/dev/null || _MD="$_MD 훅이등록안함"
+grep -q "closeModalsForRinging()" "$ROOT/src/hooks/useRingCardGate.ts" 2>/dev/null || _MD="$_MD 울릴때안닫음"
+grep -q "dismissPresentedForRinging(" "$ROOT/src/hooks/useRingCardGate.ts" 2>/dev/null || _MD="$_MD Alert공유창안닫음"
+grep -q 'AsyncFunction("dismissPresented")' "$_AKS" && grep -q "runOnQueue(.main)" "$_AKS" || _MD="$_MD Swift닫기없음"
+grep -q "useRingCardGate(" "$ROOT/app/index.tsx" && grep -q "onShow={ringCard.onShow}" "$ROOT/app/index.tsx" || _MD="$_MD 카드가관문안거침"
+grep -q "onShow={onShow}" "$ROOT/src/components/AlarmRinging.tsx" || _MD="$_MD 카드onShow없음"
+[ -z "$_MD" ] && ok "" || fail "③ 울릴 때 모달 닫기 —$_MD"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

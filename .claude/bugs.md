@@ -1,5 +1,13 @@
 # 버그 이력
 
+## 2026-12-09 · [치명] 다른 팝업(RN 모달)이 열린 채 울리면 iOS 울림 카드가 안 떠 끌 곳이 없음(1.6.6 iOS 32 한계)
+**증상**: 116a5a2에서 iOS AlarmKit 울리는 중 앱 안 울림 카드(AlarmRinging, RN Modal)를 띄우게 했지만, 알람 편집 안 팝업(시작일 달력·소리 고르기·반복 방식 등)·달력 하루 근무 변경 팝업·공유 창 등 다른 RN 모달이 열려 있으면 iOS가 두 번째 모달 present를 조용히 무시(ios_nested_modal_silent_fail) — 시스템 배너는 앱이 앞이면 사라져 끌 곳이 없을 수 있었다.
+**원인**: RN Fabric 모달은 `_isPresented=YES`를 먼저 세우고 root VC에서 present — 이미 떠 있는 창이 있으면 실패하고 다시 시도하지 않음.
+**수정**: `src/utils/ringingModals.ts`(등록부) + `useCloseOnRinging(열림, 닫기)` — <Modal>을 가진 10개 파일·19개 모달 전부 등록, 울림 시작 때 저장하지 않고 닫음(BlockTimeModal·WorkPatternBuilder 일수는 confirm이 아니라 취소). `useRingCardGate`: 모달 닫기 → iOS는 Swift `dismissPresented`(root의 Alert·공유 창 등 남은 창을 애니메이션 없이 닫음) → 닫은 게 있으면 450ms 뒤 카드 → onShow가 1.5초 안에 안 오면 다시 닫고 key로 새로 마운트(최대 5번). Android는 기다리지 않음(Dialog가 쌓여 늘 위), 모달 닫기만 같이. 편집 화면 본체는 남아 끈 뒤 이어서 편집.
+**재발 방지**: logic `ringing-modals.test.js`, 정적 "울릴 때 열린 모달 전부 닫고"(파일마다 `<Modal` 수 ≤ `useCloseOnRinging(` 수 — 새 모달을 넣고 등록을 빠뜨리면 FAIL).
+**같은 패턴 주의**: 새 <Modal>은 반드시 `useCloseOnRinging(열림, 취소)`. confirm을 넘기면 울림 때문에 편집 값이 저장된다. 조건부 `return null`보다 위에 훅을 둔다.
+파일: `src/utils/ringingModals.ts`, `src/hooks/{useCloseOnRinging,useRingCardGate}.ts`, `app/index.tsx`, `src/components/AlarmRinging.tsx`, `src/utils/notifications/alarmkit.ts`, `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, 모달 10개 파일.
+
 ## 2026-12-09 · [치명] iOS AlarmKit 울리는 중 앱을 열면 ① 요일 반복 알람이 꺼지고 다음 주로 ② 끌 곳이 없음(1.6.5부터)
 **증상**: ① 요일 반복 알람(AlarmKit `.relative weekly`)이 울리는 중 앱을 열면 울림이 멈추고 이번 회차가 빠져 다음 주로 넘어감.
 ② 울리는 중 앱을 열면 시스템 알람 배너가 사라지고(홈으로 나가도 안 돌아옴) 앱 안에 끄는 화면이 없어 끌 길이 없음 — 목록은 계속 alerting(소리 알람이면 계속 울릴 수 있음).
