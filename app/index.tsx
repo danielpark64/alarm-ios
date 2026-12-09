@@ -445,6 +445,19 @@ export default function App() {
       setTab('alarms');
       return;
     }
+    // alarmapp://?k=…&testWeekly=<분> — <분> 뒤 시각의 '요일' 반복 '테스트 알람'(오늘 요일 하나, 기타·진동만). 1.6.6 iOS AlarmKit
+    // 요일 반복(.relative weekly)이 실제로 울리는지 기기 확인용. 근무 변경·공휴일과 무관한 '기타'라 weekly 한 건으로 걸린다. 지우기는 clearTestAlarms.
+    if (q.testWeekly != null) {
+      const wm = Math.max(1, parseInt(String(q.testWeekly), 10) || 3);
+      const wt = new Date(Date.now() + wm * 60_000);
+      addAlarm({
+        typeId: 'custom', label: '테스트 알람', hour: wt.getHours(), min: wt.getMinutes(),
+        rm: 'wdcustom', days: [(wt.getDay() + 6) % 7], cd: 3, rd: 1,
+        snd: 'none', vib: 'pulse', sd: '',
+      });
+      setTab('alarms');
+      return;
+    }
     if (q.testAlarm == null) return;
     const mins = Math.max(1, parseInt(String(q.testAlarm), 10) || 3);
     const t = new Date(Date.now() + mins * 60_000);
