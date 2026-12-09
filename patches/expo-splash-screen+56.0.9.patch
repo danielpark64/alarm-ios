@@ -1,0 +1,97 @@
+diff --git a/node_modules/expo-splash-screen/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt b/node_modules/expo-splash-screen/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
+index 0dcb89e..36af9dd 100644
+--- a/node_modules/expo-splash-screen/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
++++ b/node_modules/expo-splash-screen/android/src/main/java/expo/modules/splashscreen/SplashScreenManager.kt
+@@ -5,7 +5,9 @@ import android.app.Application.ActivityLifecycleCallbacks
+ import android.os.Build
+ import android.os.Bundle
+ import android.view.View
++import android.view.ViewGroup
+ import android.view.ViewTreeObserver.OnPreDrawListener
++import java.lang.ref.WeakReference
+ import android.view.animation.AccelerateInterpolator
+ import android.window.SplashScreenView
+ import androidx.core.splashscreen.SplashScreen
+@@ -17,6 +19,13 @@ object SplashScreenManager {
+   private var keepSplashScreenOnScreen = true
+   var preventAutoHideCalled: Boolean = false
+   private lateinit var splashScreen: SplashScreen
++  // 교대알람 패치(고친버그 56번, 사진첩 103d530과 같은 고침): API 31~33에서 켜는 도중 액티비티가 멈추면(잠금·화면 꺼짐)
++  // 아래 우회 코드가 exit 리스너를 지우는데, 다시 켜질 때 시스템이 SplashScreenView를 앱 창에 넘겨 주면
++  // 아무도 떼지 않아 스플래시가 영영 남았다(DecorView에 SplashScreenView가 붙은 채).
++  // 다시 시작할 때 리스너를 다시 걸고, 그래도 남은 SplashScreenView는 hide 뒤에 직접 뗀다.
++  private var lastOptions = SplashScreenOptions()
++  private var exitListenerCleared = false
++  private var activityRef: WeakReference<Activity>? = null
+ 
+   private val contentAppearedListener = ReactMarker.MarkerListener { name, _, _ ->
+     if (name == ReactMarkerConstants.CONTENT_APPEARED) {
+@@ -33,6 +42,7 @@ object SplashScreenManager {
+       return
+     }
+ 
++    lastOptions = options
+     val duration = options.duration
+ 
+     splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
+@@ -55,6 +65,8 @@ object SplashScreenManager {
+ 
+   fun registerOnActivity(mainActivity: Activity) {
+     splashScreen = mainActivity.installSplashScreen()
++    activityRef = WeakReference(mainActivity)
++    exitListenerCleared = false
+     ReactMarker.addListener(contentAppearedListener)
+ 
+     // Using `splashScreen.setKeepOnScreenCondition()` does not work on apis below 33
+@@ -81,16 +93,26 @@ object SplashScreenManager {
+ 
+       application.registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+         override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+-        override fun onActivityDestroyed(activity: Activity) {}
++        override fun onActivityDestroyed(activity: Activity) {
++          if (activity == mainActivity) application.unregisterActivityLifecycleCallbacks(this)
++        }
+         override fun onActivityPaused(activity: Activity) {}
+-        override fun onActivityResumed(activity: Activity) {}
++        override fun onActivityResumed(activity: Activity) {
++          if (activity == mainActivity) removeLeftoverSplashView()
++        }
+         override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+-        override fun onActivityStarted(activity: Activity) {}
++        override fun onActivityStarted(activity: Activity) {
++          // 멈췄다 다시 시작: 아직 스플래시를 걷기 전이면 지웠던 리스너를 다시 건다
++          if (activity == mainActivity && exitListenerCleared && keepSplashScreenOnScreen) {
++            runCatching { configureSplashScreen(lastOptions) }
++          }
++        }
+ 
+         override fun onActivityStopped(activity: Activity) {
+           if (activity == mainActivity) {
+             runCatching { mainActivity.splashScreen.clearOnExitAnimationListener() }
+-            application.unregisterActivityLifecycleCallbacks(this)
++            exitListenerCleared = true
++            if (!keepSplashScreenOnScreen) application.unregisterActivityLifecycleCallbacks(this)
+           }
+         }
+       })
+@@ -99,6 +121,20 @@ object SplashScreenManager {
+ 
+   fun hide() {
+     keepSplashScreenOnScreen = false
++    removeLeftoverSplashView()
++  }
++
++  // 리스너가 한 번이라도 지워졌을 때만: 보통 걷힘(페이드)이 끝날 시간을 기다린 뒤에도 남은 SplashScreenView를 뗀다
++  private fun removeLeftoverSplashView() {
++    if (Build.VERSION.SDK_INT !in Build.VERSION_CODES.S..Build.VERSION_CODES.TIRAMISU) return
++    if (!exitListenerCleared || keepSplashScreenOnScreen) return
++    val decor = activityRef?.get()?.window?.decorView as? ViewGroup ?: return
++    decor.postDelayed({
++      for (i in decor.childCount - 1 downTo 0) {
++        val v = decor.getChildAt(i)
++        if (v is SplashScreenView) runCatching { v.remove() }
++      }
++    }, lastOptions.duration + 300L)
+   }
+ 
+   fun setSplashScreenOptions(options: SplashScreenOptions) {

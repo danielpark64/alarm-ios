@@ -1159,6 +1159,16 @@ awk '/export async function cancelAllExceptSnooze/,/^}$/' "$_SZF" | grep -q "Pla
 awk '/export async function cancelAllExceptSnooze/,/^}$/' "$_SZF" | awk '/getAllScheduledNotificationsAsync/{a=NR} /loadIosSnoozes/{b=NR} END{exit !(a && b && a<b)}' || _IS="$_IS 목록보다기록을먼저읽음"
 [ -z "$_IS" ] && ok "" || fail "iOS 다시 울림 —$_IS"
 
+# ⑥ 고친버그 56번(사진첩 103d530) — Android 12~13에서 켜는 도중 화면이 꺼지면 스플래시가 안 걷힘.
+#    expo-splash-screen 패치 + 미리 빌드된 모듈이라 Android buildFromSource 지정 + postinstall patch-package.
+printf "  고친버그 56 Android 스플래시 안 걷힘 패치 ... "
+_SP=""
+ls "$ROOT"/patches/expo-splash-screen+*.patch >/dev/null 2>&1 || _SP="$_SP 패치파일없음"
+grep -q "removeLeftoverSplashView" "$ROOT"/patches/expo-splash-screen+*.patch 2>/dev/null || _SP="$_SP 패치에남은스플래시떼기없음"
+node -e 'const p=require(process.argv[1]);const b=(((p.expo||{}).autolinking||{}).android||{}).buildFromSource||[];process.exit(b.includes("expo-splash-screen")?0:1)' "$ROOT/package.json" || _SP="$_SP buildFromSource없음"
+node -e 'const p=require(process.argv[1]);process.exit(/patch-package/.test((p.scripts||{}).postinstall||"")?0:1)' "$ROOT/package.json" || _SP="$_SP postinstall없음"
+[ -z "$_SP" ] && ok "" || fail "스플래시 패치 —$_SP"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
