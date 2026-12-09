@@ -21,6 +21,7 @@ import android.view.Display
 import androidx.core.app.NotificationCompat
 import com.facebook.react.ReactApplication
 import com.facebook.react.bridge.Arguments
+import expo.modules.notifications.service.NotificationsService
 
 class AlarmService : Service() {
 
@@ -127,8 +128,10 @@ class AlarmService : Service() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
-            // 다른 알람이 울리는 중이면 이미 포그라운드 — 지금 알림·울림을 그대로 둔다
-            return START_NOT_STICKY
+            // 다른 알람이 울리는 중이면 이미 포그라운드 — 지금 알림·울림을 그대로 둔다.
+            // 돌려주는 값은 서비스 전체의 재시작 설정이 된다(검사반 W3, 12-09) — 울리는 중이면 START_STICKY를 지켜야
+            // 시스템이 울림 서비스를 죽였을 때 다시 살린다. 울리는 것이 없을 때만 NOT_STICKY.
+            return if (cur == null) START_NOT_STICKY else START_STICKY
         }
         ringingTone = tone
         ringingCrescendo = crescendo
@@ -140,7 +143,56 @@ class AlarmService : Service() {
         currentRinging = RingingInfo(title, body, alarmId, baseAlarmId, soundOn, vibOn, volume, workDate, fireAt)
         emitRingingEvent(title, body, alarmId, baseAlarmId, workDate)
         bringRingingActivityToFront(title, alarmId)
+        scheduleExpoRepGuard(body)
         return START_STICKY
+    }
+
+    // ── 검사반 W1(12-09, 고친버그 47 보강) — 폰을 쓰는 중이면 Expo +1/+2분 보조 알림을 네이티브에서 취소 ──
+    // 왜 네이티브인가: JS handleNotification(showRepNotification)은 expo-notifications가 앱이 RESUMED일 때만 부른다
+    // (ExpoHandlingDelegate). 47번이 실제로 나는 때는 앱이 뒤에 있을 때라 JS 판정이 안 먹었다 — 그대로 올라온 보조 알림이
+    // [알람 끄기] 줄을 밀어 그 순간 누른 손가락 밑이 본문이 됐다.
+    // 사용자 결정(12-09 "폰 쓰는 중에만 막기"): 메인이 울리는 중이고 폰을 쓰는 중(화면 켜짐·잠금 풀림)일 때만 지운다.
+    //  - 판단 시점은 보조 알림이 울리기 EXPO_REP_GUARD_LEAD_MS 전. 울리기 시작할 때 미리 지우면 그 사이 메인이 죽었을 때 예비가 없다.
+    //  - 메인이 죽으면(프로세스가 죽으면) 이 Handler도 함께 사라져 아무것도 지우지 않는다 → 예비 보조 알림은 그대로 울린다(최우선).
+    //  - 화면 꺼짐·잠금이면 지우지 않는다 → 예전처럼 다시 알림(잠금 화면 전체 화면 알림·워치 재진동).
+    // 단일 진입점(cancelRepSeries)과의 관계: cancelRepSeries는 "그 묶음의 보조 알림을 다 지울 때"(끄기·스누즈·재예약)의 유일한 길이고
+    // 그대로다. 여기는 지울 묶음을 정하는 곳이 아니라 "지금 울릴 차례인 한 칸"만, 울림을 대신하는 메인이 살아 있을 때 지운다 —
+    // 나머지 칸은 예비로 남겨야 해서 일부러 한 칸씩이다. Android 보조는 grp_{시}_{분}_rep1..2뿐(로테이션 보조는 iOS 전용,
+    // core.ts schedulePatternAlarmReps)이라 iOS 긴 묶음 문제(REP_MAX)와 무관하다. 지운 칸은 이미 울린 칸과 같은 상태라
+    // 다음 재예약(rescheduleAll·refreshRepsOnly)이 평소처럼 다음 회차를 건다.
+    // 한계: 식별자는 본문 맨 앞 HH:MM으로 만든다(JS cancelExpoGroupReps와 같은 규칙). 하루 근무 변경으로 시각이 바뀐 알람은
+    // 묶음 키(원래 시각)와 달라 못 지운다 — 그때는 예전처럼 보조 알림이 올라온다(놓치는 쪽이 아니라 덜 막는 쪽).
+    private val expoRepGuardHandler = Handler(Looper.getMainLooper())
+
+    private fun scheduleExpoRepGuard(body: String) {
+        cancelExpoRepGuard()
+        val m = TIME_HEAD_RE.find(body) ?: return
+        val h = m.groupValues[1].toInt(); val mi = m.groupValues[2].toInt()
+        val base = fireAtOf(h, mi)
+        if (base <= 0L) return
+        val now = System.currentTimeMillis()
+        for (i in 1..EXPO_REP_COUNT) {
+            val expoAt = base + i * 60_000L // core.ts scheduleRepSeries Android 간격 60초와 같다
+            if (expoAt - now < 1_000L) continue // 이미 울렸거나 곧 울림 — 판단할 틈이 없다(스누즈 울림이면 둘 다 지남)
+            val id = "grp_${h}_${mi}_rep$i"
+            expoRepGuardHandler.postDelayed({ runExpoRepGuard(id, h, mi) }, maxOf(0L, expoAt - EXPO_REP_GUARD_LEAD_MS - now))
+        }
+    }
+
+    private fun runExpoRepGuard(id: String, h: Int, mi: Int) {
+        val cur = currentRinging
+        val head = cur?.let { TIME_HEAD_RE.find(it.body) }
+        val sameGroup = head != null && head.groupValues[1].toInt() == h && head.groupValues[2].toInt() == mi
+        if (cur != null && sameGroup && isPhoneInUse(this)) {
+            try { NotificationsService.removeScheduledNotifications(this, listOf(id)) } catch (_: Throwable) {}
+            android.util.Log.w("AlarmService", "expo rep cancelled (phone in use) $id")
+        } else {
+            android.util.Log.w("AlarmService", "expo rep kept as backup $id")
+        }
+    }
+
+    private fun cancelExpoRepGuard() {
+        expoRepGuardHandler.removeCallbacksAndMessages(null)
     }
 
     // 잠금/배경/타앱 사용 중 어떤 상태든 끄기 팝업을 화면 맨 앞으로 즉시 띄움
@@ -587,6 +639,7 @@ class AlarmService : Service() {
      * CoverAlarmActivity: 떠 있으면 닫는다(알림 "끄기"·워치로 끄면 onResume을 다시 안 거쳐 남았다).
      */
     private fun onRingingEnded() {
+        cancelExpoRepGuard() // 끈·미룬·죽은 울림의 보조 지킴이는 거둔다(W1) — 다음 울림의 보조 알림을 지우지 않게
         // 끝난 시각 — 이보다 먼저 시작된 울림의 인텐트가 늦게 와도 MainActivity가 잠금 위 표시를 걸지 않는다(1.6.2)
         lastRingEndedAt = System.currentTimeMillis()
         try { MainActivity.onRingingEnded() } catch (e: Exception) { e.printStackTrace() }
@@ -723,6 +776,11 @@ class AlarmService : Service() {
         /** 예약 시각을 모르는 옛 예약(1.6.6 이전에 걸린 것): 끈 뒤 이 시간 안에 온 같은 알람의 울림은 버린다 */
         private const val STALE_WINDOW_MS = 15_000L
         private const val STOPPED_KEEP_MS = 10 * 60_000L
+        /**
+         * 끈 기록을 늦은 울림 판정에 쓰는 시간(검사반 W2, 12-09). 늦은 울림은 끄기와 보조 슬롯 발화가 겹칠 때 몇 초 안에 온다 —
+         * 오래된 기록을 쓰면 시계를 뒤로 돌린 뒤의 정상 울림(예약 시각이 끈 시각보다 앞)까지 버릴 수 있다. 끈 뒤 3분이 지나면 무시한다.
+         */
+        private const val STOPPED_VALID_MS = 3 * 60_000L
 
         private fun markStopped(alarmId: Int, cur: RingingInfo?) {
             val now = System.currentTimeMillis()
@@ -740,6 +798,8 @@ class AlarmService : Service() {
                 if (alarmId >= 0) stoppedAt["a:$alarmId"] else null,
                 if (baseAlarmId >= 0) stoppedAt["b:$baseAlarmId"] else null,
             ).maxOrNull() ?: return false
+            // 끈 지 3분이 지났거나, 시계를 뒤로 돌려 지금이 끈 시각보다 앞이면 그 기록은 믿지 않는다(W2) — 정상 울림을 버리지 않는 쪽
+            if (nowMs < at || nowMs - at > STOPPED_VALID_MS) return false
             return if (triggerAtMs > 0L) triggerAtMs <= at + STALE_MARGIN_MS else nowMs - at in 0 until STALE_WINDOW_MS
         }
 
@@ -759,6 +819,13 @@ class AlarmService : Service() {
             if (cal.timeInMillis > now + 2 * 60_000L) cal.add(java.util.Calendar.DAY_OF_MONTH, -1)
             return cal.timeInMillis
         }
+
+        /** Expo 보조 알림 수 — JS constants ANDROID_REP_COUNT와 같아야 한다(정적 체크 W1) */
+        private const val EXPO_REP_COUNT = 2
+        /** 보조 알림이 울리기 이만큼 전에 폰 사용 여부를 본다(W1) — AlarmManager 전달 지연보다 넉넉히 */
+        private const val EXPO_REP_GUARD_LEAD_MS = 5_000L
+        /** 알림 본문 맨 앞 HH:MM(i18n 규칙 — 알림 본문 키는 {time}으로 시작) */
+        private val TIME_HEAD_RE = Regex("^(\\d{2}):(\\d{2})")
 
         const val CHANNEL_ID          = "alarm_ringing_ch"
         const val NOTIFICATION_ID     = 9001

@@ -1178,7 +1178,7 @@ _OF=""; _UA="$ROOT/src/hooks/useAlarms.ts"
 grep -q "export function firedOnceAlarmIds" "$ROOT/src/utils/snoozeCheck.ts" || _OF="$_OF 순수함수없음"
 grep -q "firedOnceAlarmIds(" "$_UA" || _OF="$_OF useAlarms가안부름"
 awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "Platform.OS !== 'ios'" || _OF="$_OF iOS전용아님"
-awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "listAlarmKit()" || _OF="$_OF AlarmKit상태안봄"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -qE "listAlarmKit(OrNull)?\(\)" || _OF="$_OF AlarmKit상태안봄"
 awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "getPendingSnoozes()" || _OF="$_OF 스누즈안봄"
 awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "rescheduleAll(" || _OF="$_OF 끈뒤재예약안함"
 grep -q "AppState.addEventListener" "$_UA" || _OF="$_OF 포그라운드복귀때안봄"
@@ -1222,6 +1222,47 @@ grep -q "reloadAllTimelines()" "$ROOT/modules/alarmapp-widget/ios/AlarmappWidget
 printf "  큰 글자에서 시계 잘림 막기(maxFontSizeMultiplier) ... "
 _CK=$(grep -c "maxFontSizeMultiplier={1.3}" "$ROOT/src/components/Home/ClockHeader.tsx" 2>/dev/null)
 [ "${_CK:-0}" -ge 2 ] && ok "" || fail "ClockHeader 시계·초에 maxFontSizeMultiplier={1.3} 없음(${_CK:-0}곳) — 접근성 큰 글자에서 시계가 잘린다"
+
+# ⑪ 12-09 출시 전 검사반 W1 — 고친버그 47의 실제 상황(앱이 뒤에 있음)엔 JS handleNotification이 안 불려(expo-notifications는 앱이
+#    RESUMED일 때만 부름) Expo +1/+2분 보조 알림이 그대로 올라와 [알람 끄기] 줄을 밀었다. 사용자 결정(12-09 "폰 쓰는 중에만 막기"):
+#    네이티브 메인이 울리는 중이고 폰을 쓰는 중이면 그 보조 알림을 울리기 몇 초 전에 네이티브에서 취소한다.
+#    화면 꺼짐·잠금이면 그대로 두고(워치 재진동·예비), 메인이 죽었으면 판단할 프로세스가 없으니 예비 알림은 그대로 울린다.
+#    (a) 취소는 보조 지킴이(expoRepGuard) 한 곳에서만, 그 안에서 울리는 중·폰 사용 중을 확인한 뒤에만
+#    (b) 울림이 끝나는 모든 길(onRingingEnded)에서 지킴이를 거둔다 (c) 식별자는 core.ts 보조 알림 규칙(grp_{시}_{분}_rep{i})과 같게
+printf "  W1 폰 사용 중 Expo 보조 알림 네이티브 취소(메인 살아 있을 때만) ... "
+_EG=""; _ASV="$NATIVE_DIR/AlarmService.kt"
+grep -q "fun scheduleExpoRepGuard(" "$_ASV" || _EG="$_EG 지킴이없음"
+[ "$(grep -c 'NotificationsService.removeScheduledNotifications' "$_ASV")" = "1" ] || _EG="$_EG 취소가한곳아님"
+_EGB=$(awk '/private fun runExpoRepGuard/,/^    }$/' "$_ASV")
+echo "$_EGB" | grep -q "NotificationsService.removeScheduledNotifications" || _EG="$_EG 취소가지킴이밖"
+echo "$_EGB" | grep -q "isPhoneInUse(" || _EG="$_EG 폰사용판정없이취소"
+echo "$_EGB" | grep -q "currentRinging" || _EG="$_EG 울림중판정없이취소"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/startRinging\(soundOn/{a=NR} /scheduleExpoRepGuard\(/{b=NR} END{exit !(a && b && a<b)}' || _EG="$_EG 울림시작에지킴이안검"
+awk '/private fun onRingingEnded/,/^    }$/' "$_ASV" | grep -q "cancelExpoRepGuard()" || _EG="$_EG 울림끝에지킴이안거둠"
+grep -q '"grp_\${' "$_ASV" && grep -q '_rep\$' "$_ASV" || _EG="$_EG 식별자규칙다름"
+grep -q 'idBase}_rep${i + 1}' "$ROOT/src/utils/notifications/core.ts" && grep -q 'scheduleRepSeries(`grp_${gkey}`' "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG core식별자바뀜"
+grep -q "ANDROID_REP_COUNT      = 2" "$ROOT/src/constants/index.ts" && grep -q "EXPO_REP_COUNT = 2" "$_ASV" || _EG="$_EG 보조개수어긋남"
+[ -z "$_EG" ] && ok "" || fail "W1 Expo 보조 알림 —$_EG"
+
+# ⑫ 12-09 검사반 W2·W3 — 늦은 울림 거르기 보강
+#    W2: 끈 기록은 짧게(3분)만 쓴다. 시계를 뒤로 돌려 끈 시각보다 지금이 앞이면 기록을 무시한다(정상 울림을 버리지 않게).
+#    W3: 늦은 울림을 버릴 때 다른 알람이 울리는 중이면 START_STICKY를 돌려 울림 서비스의 재시작 설정을 바꾸지 않는다.
+printf "  W2·W3 늦은 울림 거르기(끈 기록 3분·시계 뒤로·울리는 중 STICKY) ... "
+_SR=""
+grep -q "STOPPED_VALID_MS = 3 \* 60_000L" "$_ASV" || _SR="$_SR 끈기록유효3분없음"
+awk '/fun isStaleRing\(/,/^        }$/' "$_ASV" | grep -q "STOPPED_VALID_MS" || _SR="$_SR 판정이유효시간안봄"
+awk '/fun isStaleRing\(/,/^        }$/' "$_ASV" | grep -q "nowMs < at" || _SR="$_SR 시계뒤로안봄"
+awk '/stale ring dropped/,/return START_/' "$_ASV" | grep -q "if (cur == null) START_NOT_STICKY else START_STICKY" || _SR="$_SR 울리는중NOT_STICKY"
+[ -z "$_SR" ] && ok "" || fail "W2·W3 늦은 울림 —$_SR"
+
+# ⑬ 12-09 검사반 W4 — iOS AlarmKit 목록 오류를 빈 목록과 구분(한 번 알람 끄기 판정은 오류면 건너뜀)
+printf "  W4 AlarmKit 목록 오류 시 한 번 알람 안 끔 ... "
+_AK=""; _AKF="$ROOT/src/utils/notifications/alarmkit.ts"
+grep -q "export function listAlarmKitOrNull" "$_AKF" || _AK="$_AK 오류구분함수없음"
+awk '/export function listAlarmKitOrNull/,/^}/' "$_AKF" | grep -q "catch(() => null)" || _AK="$_AK 오류가null아님"
+[ "$(grep -c 'listAlarmKitOrNull()' "$ROOT/src/hooks/useAlarms.ts")" -ge 2 ] || _AK="$_AK 한번알람판정이옛함수"
+grep -q "entries === null" "$ROOT/src/utils/snoozeCheck.ts" || _AK="$_AK 판정이null안봄"
+[ -z "$_AK" ] && ok "" || fail "W4 AlarmKit 목록 오류 —$_AK"
 
 if $STATIC_ONLY; then
   echo ""

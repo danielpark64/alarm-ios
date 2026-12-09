@@ -297,6 +297,8 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
 // 보조 알림(`${idBase}_rep1..REP_MAX`) 전부 취소 — 그룹(grp_{h}_{m})·알람별(alarm_{id})·iOS 스누즈(snooze_*) 공용.
 // 없는 식별자는 조용히 무시되므로 상한까지 돌려도 안전하다. 취소 지점이 여러 곳(응답 리스너·인앱 끄기·
 // 스누즈·네이티브 끄기)이라 반드시 이 함수를 쓴다 — 예전처럼 rep1/rep2만 직접 지우면 iOS의 긴 묶음이 남는다.
+// 예외 하나(검사반 W1, 12-09): Android 네이티브 AlarmService가 메인 울림 중·폰 사용 중일 때 "울릴 차례인 한 칸"(grp_{시}_{분}_rep{i})만
+// 직접 지운다(scheduleExpoRepGuard 주석) — 묶음 전체를 지우는 길은 여전히 이 함수뿐이다.
 // (1.6.4에 index.ts에서 옮겨 옴 — 예약 scheduleRepSeries와 짝으로 두고, notifications/snooze.ts가 순환 import 없이 쓰게. index.ts가 다시 내보낸다)
 export async function cancelRepSeries(idBase: string) {
   await Promise.all(

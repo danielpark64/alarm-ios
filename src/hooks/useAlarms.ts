@@ -5,7 +5,7 @@ import { Alarm, WorkSegment, SoundMode, VibMode, ALARMS_STORAGE_KEY } from '../c
 import { todayStr, pruneSkips } from '../utils';
 import { rescheduleAll } from '../utils/notifications';
 import { getPendingSnoozes, IOS_SNOOZE_RING_MS } from '../utils/notifications/snooze';
-import { listAlarmKit, alarmKitEnv } from '../utils/notifications/alarmkit';
+import { listAlarmKitOrNull, alarmKitEnv } from '../utils/notifications/alarmkit';
 import { alarmKitEnabled } from '../utils/alarmkitRoute';
 import { keepOnceForSnooze, firedOnceAlarmIds } from '../utils/snoozeCheck';
 import { syncWidget } from '../utils/widgetSync';
@@ -51,7 +51,7 @@ export function useAlarms() {
       const snooze = await getPendingSnoozes();
       // iOS(1.6.6): 오늘 울리고 끝난 '한 번' 알람도 끈다 — AlarmKit은 시스템이 끄므로 앱이 모른다(firedOnceAlarmIds 주석).
       const firedToday = Platform.OS === 'ios'
-        ? firedOnceAlarmIds(loaded, { now: Date.now(), viaAlarmKit: alarmKitEnabled(alarmKitEnv()), entries: await listAlarmKit(), snoozes: snooze, expoRingMs: IOS_SNOOZE_RING_MS })
+        ? firedOnceAlarmIds(loaded, { now: Date.now(), viaAlarmKit: alarmKitEnabled(alarmKitEnv()), entries: await listAlarmKitOrNull(), snoozes: snooze, expoRingMs: IOS_SNOOZE_RING_MS })
         : [];
       const migrated = loaded.map(a => (a.rm === 'once' && a.active && ((a.sd < today && !keepOnceForSnooze(a, snooze)) || firedToday.includes(a.id))) ? { ...a, active: false } : a);
       if (migrated.some((a, i) => a.active !== loaded[i].active)) {
@@ -91,7 +91,7 @@ export function useAlarms() {
   const retireFiredOnceIos = useCallback(async () => {
     if (Platform.OS !== 'ios' || !loadedRef.current) return;
     if (!alarmsRef.current.some(a => a.rm === 'once' && a.active)) return;
-    const [entries, snoozes] = await Promise.all([listAlarmKit(), getPendingSnoozes()]);
+    const [entries, snoozes] = await Promise.all([listAlarmKitOrNull(), getPendingSnoozes()]);
     const ids = firedOnceAlarmIds(alarmsRef.current, { now: Date.now(), viaAlarmKit: alarmKitEnabled(alarmKitEnv()), entries, snoozes, overrides: getDayOverridesCache(), expoRingMs: IOS_SNOOZE_RING_MS });
     if (!ids.length) return;
     const next = alarmsRef.current.map(a => ids.includes(a.id) && a.active ? { ...a, active: false } : a);

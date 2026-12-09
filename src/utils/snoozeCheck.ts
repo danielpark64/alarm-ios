@@ -140,8 +140,11 @@ export function alarmKitKeepIds(alarms: Alarm[], entries: AlarmKitEntry[], overr
  */
 export function firedOnceAlarmIds(
   alarms: Alarm[],
-  o: { now: number; viaAlarmKit: boolean; entries: AlarmKitEntry[]; snoozes: PendingSnooze[]; overrides?: DayOverrides; expoRingMs: number },
+  o: { now: number; viaAlarmKit: boolean; entries: AlarmKitEntry[] | null; snoozes: PendingSnooze[]; overrides?: DayOverrides; expoRingMs: number },
 ): number[] {
+  // AlarmKit 목록을 못 읽었으면(null, 검사반 W4) 울리는 중인지 알 수 없다 — 아무것도 끄지 않고 다음 판정(앱 복귀·다음 시작)에 맡긴다
+  if (o.viaAlarmKit && o.entries === null) return [];
+  const entries = o.entries ?? [];
   const out: number[] = [];
   for (const a of alarms) {
     if (a.rm !== 'once' || !a.active || !a.sd) continue;
@@ -151,7 +154,7 @@ export function firedOnceAlarmIds(
     const next = getNextFireDate(a, o.overrides ?? {}, new Date(fire - 60_000));
     if (!next || next.getTime() !== fire) continue;
     if (o.now < fire + (o.viaAlarmKit ? 0 : o.expoRingMs)) continue;
-    if (o.viaAlarmKit && o.entries.some(e => e.alarmId === a.id)) continue;
+    if (o.viaAlarmKit && entries.some(e => e.alarmId === a.id)) continue;
     if (keepOnceForSnooze(a, o.snoozes)) continue;
     out.push(a.id);
   }

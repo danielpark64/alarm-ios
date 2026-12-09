@@ -108,8 +108,16 @@ export function cancelAllAlarmKit(keepActiveIds: number[] = []): Promise<number>
 }
 
 export function listAlarmKit(): Promise<AlarmKitListItem[]> {
+  return listAlarmKitOrNull().then(l => l ?? []);
+}
+
+// 목록을 못 읽었으면 null(검사반 W4, 12-09) — "예약이 하나도 없음"([])과 구분해야 하는 판정용.
+// 한 번 알람 끄기(firedOnceAlarmIds)는 빈 목록을 "울리고 끝남"으로 읽으므로, 오류를 빈 목록으로 받으면 울리는 중·다시 울림 대기인
+// 알람까지 끌 수 있다. 다른 호출부(재예약·스누즈 목록)는 예전처럼 listAlarmKit의 빈 배열을 쓴다.
+// AlarmKit을 못 쓰는 기기는 오류가 아니라 정말로 없는 것이라 [].
+export function listAlarmKitOrNull(): Promise<AlarmKitListItem[] | null> {
   if (!native || !native.isAvailable()) return Promise.resolve([]);
-  return serial(() => native.listScheduled()).catch(() => []);
+  return serial(() => native.listScheduled()).catch(() => null);
 }
 
 // 개발 딥링크(akTest) 전용 — 앱 알람 목록과 무관한 무음 테스트 알람(alarmId -1). 울림 화면 확인용.

@@ -10,7 +10,7 @@ module.exports = (U, M) => {
   const once = { id: 20, typeId: 'etc', label: '', rm: 'once', days: [], cd: 1, rd: 1, snd: 'default', vib: 'pulse', sd: '2026-12-09', active: true, hour: 14, min: 30 };
   const daily = { ...once, id: 21, rm: 'daily' };
   const ring = 6 * 60 * 1000;
-  const run = (o) => S.firedOnceAlarmIds(o.alarms ?? [once], { now: o.now, viaAlarmKit: o.ak ?? true, entries: o.entries ?? [], snoozes: o.snoozes ?? [], overrides: {}, expoRingMs: ring });
+  const run = (o) => S.firedOnceAlarmIds(o.alarms ?? [once], { now: o.now, viaAlarmKit: o.ak ?? true, entries: o.entries === undefined ? [] : o.entries, snoozes: o.snoozes ?? [], overrides: {}, expoRingMs: ring });
 
   check('AlarmKit: 울리기 전(14:29) → 그대로', run({ now: at(2026, 12, 9, 14, 29) }).length === 0);
   check('AlarmKit: 울리고 꺼서 예약이 사라짐(14:31) → 끔', run({ now: at(2026, 12, 9, 14, 31) }).join() === '20');
@@ -27,4 +27,9 @@ module.exports = (U, M) => {
   check('그날 끄기(skips)로 안 울린 날 → 그대로(다음 날 시작 때 정리)', run({ now: at(2026, 12, 9, 15, 0), alarms: [{ ...once, skips: ['2026-12-09'] }] }).length === 0);
   check('시작일 없는 한 번 알람 → 건드리지 않음', run({ now: at(2026, 12, 9, 15, 0), alarms: [{ ...once, sd: '' }] }).length === 0);
   check('어제 울린 한 번 알람(예약 없음) → 끔', run({ now: at(2026, 12, 9, 9, 0), alarms: [{ ...once, sd: '2026-12-08' }] }).join() === '20');
+  // 12-09 검사반 W4 — AlarmKit 목록을 못 읽으면(listAlarmKitOrNull → null) "예약이 없다"와 구분한다.
+  // 예전엔 오류를 빈 목록([])으로 바꿔, 울리는 중·다시 울림 대기인 한 번 알람을 "울리고 끝남"으로 보고 꺼 버릴 수 있었다.
+  check('W4 AlarmKit 목록 오류(null) → 아무것도 끄지 않음', run({ now: at(2026, 12, 9, 14, 31), entries: null }).length === 0);
+  check('W4 AlarmKit 목록 오류(null)여도 어제 것도 건드리지 않음', run({ now: at(2026, 12, 9, 9, 0), alarms: [{ ...once, sd: '2026-12-08' }], entries: null }).length === 0);
+  check('W4 Expo 경로는 AlarmKit 목록이 필요 없음(null이어도 끔)', run({ now: at(2026, 12, 9, 14, 37), ak: false, entries: null }).join() === '20');
 };
