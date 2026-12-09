@@ -19,10 +19,7 @@ module.exports = (U, M) => {
   check('iOS 닫기(customDismissAction) → 끔', R.responseAction('ios', DISMISS, false, DEF) === 'stop');
   check('iOS 알람 끄기(워치) → 끔', R.responseAction('ios', 'stop', false, DEF) === 'stop');
 
-  // ── 네이티브 본문 "HH:MM 알람" → 묶음 키 ──
-  check('본문에서 묶음 키', R.groupKeyFromBody('07:05 알람') === '7_5');
-  check('본문에서 묶음 키(영어)', R.groupKeyFromBody('07:05 alarm') === '7_5');
-  check('시각 없는 본문 → null', R.groupKeyFromBody('알람') === null);
+  // (본문 "HH:MM 알람" → 묶음 키 groupKeyFromBody는 12-09에 없앴다 — 묶음 키는 울린 알람 id로, ring-body.test.js)
 
   // ── ② 지울 표시된 알림 고르기 ──
   const P = [

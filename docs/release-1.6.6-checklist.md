@@ -8,9 +8,9 @@
 | 항목 | 값 |
 |---|---|
 | 버전 | 1.6.6 (app.json·iOS MARKETING_VERSION·Android versionName) |
-| Android | versionCode **23** (12-09 밤 고친버그 47 남은 한계(W1 하루 근무 변경) 고침 반영 뒤 다시 빌드, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc22는 검사반 W1~W4 판( 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
-| iOS | 빌드 **29** (`npm run testflight` [직접] — 47 남은 한계 고침 포함. 24~28도 TestFlight에 있으나 제출은 29로. 28은 W4 판). 미니에 28을 Release 개발 서명으로 직접 설치 [직접] |
-| AAB | `~/Desktop/교대알람-1.6.6-vc23.aab` (vc22 파일 지움 [직접]). 아래 "47 남은 한계 고침" 참고. (vc22 때: 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
+| Android | versionCode **24** (12-09 밤 하루 근무 변경 날 울림 문구 고침(고친버그 86) 반영 뒤 다시 빌드, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc23은 47 남은 한계 판( 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc22는 검사반 W1~W4 판( 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
+| iOS | 빌드 **30** (`npm run testflight` [직접] — 고친버그 86 포함. 24~29도 TestFlight에 있으나 제출은 30으로. 29는 47 남은 한계 판). 미니에 30을 Release 개발 서명으로 직접 설치 [직접] |
+| AAB | `~/Desktop/교대알람-1.6.6-vc24.aab` (vc23 파일 지움 [직접]). 아래 "하루 근무 변경 날 울림 문구" 참고. (vc23 때: vc22 파일 지움. 아래 "47 남은 한계 고침" 참고. (vc22 때: 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
 | 스토어 상태(12-09 조회) | Play production 1.6.4 vc17 completed, App Store 1.6.5 READY_FOR_SALE — **두 스토어 모두 심사 중인 판 없음** [직접] |
 
 ## 1.6.6에 든 것
@@ -125,6 +125,30 @@ iOS 미니(1.6.6(28) Release 개발 서명 설치): 무음 '한 번' 테스트 �
 
 원상복구: 두 기기 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 근무 변경 지움, 대기 예약 0·울림 서비스 0 [직접]. 시험 전 맨 앞은 두 기기 모두 런처(세이람 울림 없음).
 시험 중 겪은 것: 32 첫 `testOverride`는 알람을 먼저 더하고 변경을 나중에 걸어, 변경 쪽 재예약(새 알람 없는 목록)이 마지막 세대가 되어 아무것도 예약되지 않았다 — 개발 링크 순서를 바꿔 다시 빌드(같은 vc23). 사용자 화면에서 한 번에 둘을 바꾸는 길은 없어 앱 동작 문제는 아님 [추정]. 앱을 앞에 둔 채 울리면 울림 화면이 앞으로 와 JS 재예약이 보조를 먼저 지워 `expo rep none matched`(지울 것 없음)로 끝남 — 그래서 시험은 뒤로가기로 앱을 닫은 뒤 설정 앱을 열고 했다.
+
+## 하루 근무 변경 날 울림 문구 = 바꾼 시각 (12-09 밤, 사용자 결정 "1.6.6에 고침", 고친버그 86) — vc24·iOS 30
+
+| 칸 | 내용 |
+|---|---|
+| 증상 | 22:10을 오늘만 20:10으로 바꾼 날, Android 울림 알림(9001)·워치·+1/+2분 보조 알림 본문이 "22:10 알람"(원래 시각) |
+| 원인 | 끄기·스누즈 뒷정리가 **본문 맨 앞 HH:MM으로 보조 묶음 키(grp_시_분)를 만들어서**, 키를 맞추려고 네이티브 본문을 원래 시각으로 묶어 둠 |
+| 본문 키에 기대던 곳 | `groupKeyFromBody`(alarmResponse.ts) → `cancelExpoGroupReps(body)`(index.ts)·`afterNativeStop(body)`의 취소·표시 알림 지우기(useAlarmNotifications.ts) — 들어오는 길: 네이티브 `alarmStopped`(알림 [끄기]·커버·워치·ACTION_STOP → notifyStopped), `consumeLastStopped`(앱이 죽어 있던 끄기), `alarmSnoozed`(커버 스누즈), `consumeLastSnoozed`, 인앱 `stopRinging`·`snoozeRinging`. Kotlin은 본문을 읽지 않음(c0c0d6c 지킴이는 triggerAt·alarmIds) [직접 grep] |
+| 고침 | 묶음 키는 **울린 알람 id(baseAlarmId — 위 모든 길이 이미 넘김)로 알람 목록에서** 찾는다 `repGuard.repGroupKeyForRing`(로테이션·모르는 id → null, 앱이 막 열렸으면 `waitAlarmsLoaded`). 예약 쪽 키(`groupRepPlan`·`groupRegular`)도 같은 `groupKeyOf`. `cancelExpoGroupReps(groupKey)`로 바꾸고 `groupKeyFromBody` 삭제. 본문은 `ringBody(ringTimeOn(alarm, 근무일, overrides))` — Expo·네이티브가 같은 문구(야간 퇴근은 근무일의 변경, 발화는 다음 날), 보조 본문은 기준 울림 시각(plan.next). 단일 진입점 `cancelRepSeries` 그대로 |
+| iOS·워치 | iOS Expo 날짜 본문은 예전부터 바꾼 시각, 보조 본문(원래 시각이던 것)도 함께 고침. iOS 26+ AlarmKit은 제목(알람 이름)만 보여 시각 문구 없음 — 미니 캡처로 확인. Android 워치는 9001·Expo 알림을 그대로 받으므로 같이 고쳐짐 [추정 — 워치 실물 없음] |
+| TDD | logic `ring-body.test.js` 30건(바꾼 날 20:10·평소 22:10·야간 퇴근 근무일 기준·연차·운동 무시·9개 언어 본문 HH:MM 시작·끄기 키 = 예약 키·로테이션/모르는 id null·옛 파서 없음) 먼저 레드(함수 없음) → 정적 ⑪-2(본문 정규식·본문 넘기기·네이티브 본문 원래 시각·보조 본문·옛 주석) 먼저 레드(10항목) → 고침 → 정적 **123/0**·logic **757/0**·i18n 누락 없음·tsc 기존 1건 [직접] |
+
+기기 시험 vc24(무음 — appops VIBRATE ignore, 표시 권한은 시험별) [직접]:
+| 시험 | 32(RF9R3049REV) | 노트(R3CM909QRGK) |
+|---|---|---|
+| ① 변경 날(`testOverride=2`, 원래 22:42 → 오늘 20:42) 알림 줄 문구 | ✓ 9001 "교대알람 · 🚇 테스트 알람 / **20:42 알람**", Expo 본 알림도 20:42 — `~/Desktop/스크린샷/166-vc24-32-변경날-울림알림.png` | ✓ 원래 22:50 → **20:50 알람** — `166-vc24-노트-변경날-울림알림.png` |
+| ② 같은 날 알림 [끄기](표시 권한 끔·설정 앱 앞·+30초 화면 끔 → 켜서 누름) | ✓ 서비스 종료, 그 뒤 grp 알림 0. **끈 순간 내일 22:43·22:44 보조(grp_22_42) 예약이 지워짐** — 본문이 "20:42"인데도 알람 id로 원래 키를 찾았다는 증거(예전 규칙이면 grp_20_42를 찾아 못 지움). ⚠ "예비 보조가 알림 줄에 올라온 뒤 끄기"는 못 만듦 — 울린 직후 JS 재예약이 오늘 보조를 내일로 옮겨 rep1이 안 올라옴(예전부터의 동작, c0c0d6c 기록과 같음) | ✓ 폰 사용 중 [끄기] → 서비스 종료, 내일 보조(22:51·22:52) 예약 지워짐, 2분 동안 grp 알림 0 |
+| ③ 앱 울림 화면 [끄기](표시 권한 켬, 앱 앞) | ✓ 울림 화면 `166-vc24-32-변경날-앱울림화면.png` → 끄기 → 서비스 종료, 20:48까지 grp 알림 0 | (②로 갈음) |
+| ④ 평소 알람 회귀(`testAlarm=2`, 20:50) 알림 [끄기] | ✓ 본문 20:50(원래 시각 그대로), 서비스 종료, grp 알림 0 | — |
+| 기기 스위트(vc24) | **125/0** | **125/0** |
+| crash 버퍼 | 0 | 0 |
+
+iOS 미니(1.6.6(30) Release 개발 서명): `testOverride=2`(원래 22:56 → 20:56) — 앱 머리 "다음 · 오늘 20:56", AlarmKit 배너는 제목만(교대알람 / 🚇 테스트 알람) — `166-vc24-미니-변경날-예약후.png`·`166-vc24-미니-변경날-울림.png`. [X]로 끈 뒤 `clearTestAlarms` → 대기 알림 0 [직접].
+원상복구: 32·노트 VIBRATE·SYSTEM_ALERT_WINDOW allow(`appops get` 확인), `clearTestAlarms`로 시험 알람·그날 변경 지움, 대기 예약 0 [직접]. 시험 전 맨 앞: 32 교대알람, 노트 설정 앱(세이람 울림 없음).
 
 ## 기기별
 

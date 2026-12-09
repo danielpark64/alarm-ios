@@ -1,5 +1,16 @@
 # 버그 이력
 
+## 2026-12-09 · [낮음·문구] 하루 근무 변경 날 Android 울림 알림·보조 알림 본문이 원래 시각(고친버그 86)
+**증상**: 22:10 출근을 오늘만 20:10으로 바꾼 날, 20:10에 울리는 Android 상시 알림(9001)·워치·+1/+2분 Expo 보조 알림 본문이 "22:10 알람".
+**원인**: 끄기·스누즈 뒷정리(`cancelExpoGroupReps`·`afterNativeStop`·alarmSnoozed·consumeLast*·인앱 끄기/스누즈)가 네이티브 본문 맨 앞 HH:MM으로
+보조 알림 묶음 키(grp_시_분)를 만들었다(`groupKeyFromBody`). 묶음 키는 원래 시각이라 본문을 일부러 원래 시각으로 묶어 둠(core.ts 옛 주석 "고쳤다가 되돌림").
+**수정**: 묶음 키는 울린 알람 id(baseAlarmId — alarmStopped·alarmSnoozed·consumeLast*·getCurrentRinging이 이미 넘김)로 알람 목록에서 찾는다
+(`repGuard.repGroupKeyForRing`, 로테이션·모르는 id는 null, 앱이 막 열린 때는 `waitAlarmsLoaded`). 예약 쪽 키도 같은 `groupKeyOf`.
+본문은 `ringBody(ringTimeOn(alarm, 근무일, overrides))` — Expo·네이티브 같은 문구, 보조 본문은 기준 울림 시각(plan.next). `groupKeyFromBody` 삭제.
+**재발 방지**: logic `ring-body.test.js`(바꾼 날·평소·야간 퇴근·9개 언어 `{time}` 시작·끄기 키 = 예약 키), 정적 ⑪-2(본문 정규식·본문 넘기기·네이티브 본문 원래 시각이면 FAIL).
+**같은 패턴 주의**: "본문 문구에서 식별자를 다시 만들기"는 문구를 바꾸는 순간 조용히 어긋난다 — 식별자는 id·data로 따로 실을 것.
+파일: `src/utils/repGuard.ts`, `src/utils/notifications/{core,index}.ts`, `src/hooks/useAlarmNotifications.ts`, `src/utils/alarmResponse.ts`, `AlarmService.kt`(주석).
+
 ## 2026-11-21 · [낮음] iOS 중간 위젯(주간 띠) 오늘 날짜가 두 자리면 숫자가 "2"/"1" 두 줄로 꺾임
 **증상**: 스토어 위젯 장을 찍다가 발견 — 21일 칸의 파란 알약 안 숫자가 세로로 두 줄. 월 달력(큰 위젯) 칸도 같은 `DayNumber`를 써서 좁으면 같은 위험.
 **원인**: `DayNumber`의 Text에 `lineLimit`/`fixedSize`가 없어, 좁은 칸에서 요일 글자와 폭을 나누다 줄바꿈됨(오늘이면 좌우 padding 5 + Capsule까지 붙어 더 좁음).

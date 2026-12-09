@@ -453,7 +453,7 @@ export default function App() {
     }
     // alarmapp://?k=…&testOverride=<분> — 하루 근무 변경으로 시각이 바뀐 날의 알람(고친버그 47 남은 한계 기기 확인용, 진동만).
     // 매일 '출근' 테스트 알람을 원래 시각 = 지금+<분>+2시간으로 만들고, 오늘만 대근으로 출근 시각을 지금+<분>으로 바꾼다.
-    // 그러면 오늘은 바뀐 시각에 울리고 알림 본문·묶음 키는 원래 시각(grp_{원래}_rep*)이다. 정리는 clearTestAlarms(알람과 이 날의 변경을 함께 지운다).
+    // 그러면 오늘은 바뀐 시각에 울리고 알림 본문은 바뀐 시각(12-09), 보조 알림 묶음 키는 원래 시각(grp_{원래}_rep*)이다. 정리는 clearTestAlarms(알람과 이 날의 변경을 함께 지운다).
     if (q.testOverride != null) {
       const om = Math.max(1, parseInt(String(q.testOverride), 10) || 3);
       const ot = new Date(Date.now() + om * 60_000);

@@ -52,13 +52,6 @@ export function showRepNotification(os: string, isRepeat: boolean, nativeRinging
   return !(os === 'android' && isRepeat && nativeRingingInUse);
 }
 
-/** 네이티브 알람 본문("HH:MM 알람" — 키가 {time}으로 시작)에서 같은 시각 묶음 키("7_5"). 없으면 null */
-export function groupKeyFromBody(body: string | undefined | null): string | null {
-  const m = (body ?? '').match(/^(\d{2}):(\d{2})/);
-  if (!m) return null;
-  return `${parseInt(m[1], 10)}_${parseInt(m[2], 10)}`;
-}
-
 export type PresentedLite = { identifier: string; data?: any };
 export type DismissTarget = { alarmIds?: number[]; groupKey?: string | null };
 

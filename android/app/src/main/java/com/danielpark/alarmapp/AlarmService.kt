@@ -162,7 +162,7 @@ class AlarmService : Service() {
     // core.ts schedulePatternAlarmReps)이라 iOS 긴 묶음 문제(REP_MAX)와 무관하다. 지운 칸은 이미 울린 칸과 같은 상태라
     // 다음 재예약(rescheduleAll·refreshRepsOnly)이 평소처럼 다음 회차를 건다.
     // 칸 찾기(12-09 남은 한계 고침, 사용자 결정 "1.6.6에 고침"): 예전엔 본문 맨 앞 HH:MM으로 식별자·시각을 만들어, 하루 근무 변경으로
-    // 시각이 바뀐 날(본문은 원래 시각)엔 보조 시각을 원래 시각 +1분으로 잘못 계산해 못 지웠다. 이제는 실제 예약 정보로 찾는다 —
+    // 시각이 바뀐 날(그땐 본문이 원래 시각이었다 — 지금은 바꾼 시각)엔 보조 시각을 원래 시각 +1분으로 잘못 계산해 못 지웠다. 이제는 실제 예약 정보로 찾는다 —
     // 이번 울림의 예약 시각(triggerAt)·알람 id(baseAlarmId)와, Expo가 저장한 예약 알림의 예약 시각·data.repIndex·data.alarmIds가
     // 맞는 grp_* 칸만(expoRepMatchesRing — JS src/utils/repGuard.ts expoRepBelongsToRing과 같은 규칙, logic-tests rep-guard).
     // 하루 근무 변경·자정 넘는 퇴근(근무일 다음 날)도 triggerAt이 실제 발화 시각이라 맞고, 같은 분에 다른 묶음 알람이 울려도
@@ -449,7 +449,8 @@ class AlarmService : Service() {
      *  1) RN이 살아 있으면 alarmStopped 이벤트 즉시 전달
      *  2) RN이 죽어 있을 수 있으니 "마지막으로 끈 알람"을 prefs에도 남겨, JS가 다음 포그라운드 때
      *     AlarmModule.consumeLastStopped로 읽어 처리(rep 발화는 1~2분 뒤라 그 안에 앱이 열려야 효과가 있다)
-     * body는 원래 시각 문구 그대로다 — cancelExpoGroupReps가 이걸 파싱해 rep 식별자를 만든다(core.ts 주석 참고).
+     * JS는 baseAlarmId로 알람을 찾아 보조 알림 묶음 키를 만든다(repGuard.repGroupKeyForRing) — 본문은 그날 실제 시각 문구라(하루 근무 변경 날은
+     * 바꾼 시각, 12-09) 키를 만드는 데 쓰지 않는다. body는 기록 유무 표시·호환용으로만 함께 남긴다.
      */
     private fun notifyStopped(info: RingingInfo?) {
         if (info == null) return
@@ -708,7 +709,8 @@ class AlarmService : Service() {
         val b = NotificationCompat.Builder(this, CHANNEL_ID)
             // 어느 앱 알람인지(1.6.2, 세이람 1.2.3과 같은 "앱 이름 · …" 형식). 이 알림은 아이콘이 시스템 알람 아이콘이고
             // 접힌 상태에선 앱 이름이 안 보여(32 캡처) 제목에 넣는다. 교대알람은 알람 이름(근무 이름)이 가장 중요해
-            // 세이람의 "알람이 울리는 중" 대신 알람 제목을 그대로 둔다. 본문(HH:MM …)은 끄기 경로가 읽으므로 건드리지 않는다.
+            // 세이람의 "알람이 울리는 중" 대신 알람 제목을 그대로 둔다. 본문(HH:MM …)은 JS가 만든 그날 실제 시각 문구 그대로 둔다
+            // (하루 근무 변경 날은 바꾼 시각 — 12-09. 끄기 뒷정리는 본문이 아니라 baseAlarmId로 묶음을 찾는다).
             .setContentTitle("${NativeStrings.get(this, "appName", "교대알람")} · $title")
             .setContentText(body)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)

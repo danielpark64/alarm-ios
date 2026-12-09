@@ -8,7 +8,8 @@ import { scheduleAlarmTriggers, scheduleGroupReps, schedulePatternAlarmReps, can
 import { cancelSnooze, cancelAllExceptSnooze, loadIosSnoozes, IOS_SNOOZE_RING_MS } from './snooze';
 import { nextGen, isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
-import { groupKeyFromBody, presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp, showRepNotification } from '../alarmResponse';
+import { groupKeyOf } from '../repGuard';
+import { presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp, showRepNotification } from '../alarmResponse';
 import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit } from './alarmkit';
 import { snoozeLabel } from '../ringCard';
 import { t } from '../../i18n/translate';
@@ -58,11 +59,11 @@ export async function cancelAllNotifications() {
 // 보조 알림 전부 취소(REP_MAX까지) — 본체는 core.ts(예약 scheduleRepSeries와 짝). 쓰는 쪽은 예전처럼 여기서 가져간다.
 export { cancelRepSeries };
 
-// 네이티브 알람 울림(body="HH:MM 알람")에서 시간을 파싱해 expo 그룹 보조 알림 취소
-export async function cancelExpoGroupReps(body: string) {
-  const gkey = groupKeyFromBody(body);
-  if (!gkey) return;
-  await cancelRepSeries(`grp_${gkey}`);
+// 네이티브로 울린 알람을 끄거나 미룰 때 그 묶음의 Expo 보조 알림 취소 — 묶음 키는 울린 알람 id로 찾는다(repGuard.repGroupKeyForRing).
+// 예전엔 본문 맨 앞 HH:MM을 파싱했는데, 그래서 하루 근무 변경 날에도 본문을 원래 시각으로 둬야 했다(12-09 고침).
+export async function cancelExpoGroupReps(groupKey: string | null | undefined) {
+  if (!groupKey) return;
+  await cancelRepSeries(`grp_${groupKey}`);
 }
 
 // 끈 알람의 표시된(알림 줄에 떠 있는) Expo 알림 지우기 — 1.6.2, 울림 화면에서 끈 지난 알람 알림이 알림 줄에 계속 쌓였다.
@@ -110,7 +111,7 @@ function groupRegular(active: Alarm[]) {
   const patternAlarms = active.filter(a => a.rm === 'pattern');
   const groups = new Map<string, Alarm[]>();
   for (const a of active.filter(x => x.rm !== 'pattern')) {
-    const key = `${a.hour}_${a.min}`;
+    const key = groupKeyOf(a);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
   }

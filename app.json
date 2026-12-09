@@ -95,7 +95,7 @@
         ],
         "com.apple.developer.usernotifications.time-sensitive": true
       },
-      "buildNumber": "29",
+      "buildNumber": "30",
       "associatedDomains": [
         "applinks:danielpark64.github.io"
       ]

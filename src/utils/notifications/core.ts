@@ -8,7 +8,7 @@ import { scheduleNative } from './android';
 import { weekdaySlotId, mainNativeId } from './alarmIds';
 import { isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
-import { groupRepPlan, repSlots } from '../repGuard';
+import { groupRepPlan, repSlots, ringTimeOn, ringBody } from '../repGuard';
 import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly } from './alarmkit';
 import { getAlarmDefaults } from '../../hooks/useAlarmDefaults';
 // ⚠️ 이 파일엔 지역 변수 t(시각 객체)가 있어 번역 함수는 tr로 가져온다
@@ -270,26 +270,21 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
     if (dw?.dayOffset) ft.setDate(ft.getDate() + dw.dayOffset); // 자정 넘는 override 퇴근 — 근무일 다음 날
     if (ft <= new Date()) continue;
 
+    // 본문은 그날 실제로 울리는 시각(하루 근무 변경이면 바꾼 시각, 근무일 ds 기준) — Expo·네이티브(알림 줄 9001·워치)가 같은 문구.
+    // 예전엔 네이티브 본문을 원래 시각으로 묶어 뒀다(끄기 뒷정리가 본문 HH:MM으로 묶음 키를 만들었기 때문). 12-09부터 묶음 키는
+    // 울린 알람 id로 찾으므로(repGuard.repGroupKeyForRing) 본문을 바꿔도 보조 알림 취소가 어긋나지 않는다.
+    const dayBody = ringBody(ringTimeOn(alarm, ds, overrides));
     if (viaAK) {
       await scheduleAlarmKitDate(alarm.id, ds, ft, title, tone, alarm.snd); // Expo 알림은 걸지 않는다(두 번 울림 방지)
     } else {
       await Notifications.scheduleNotificationAsync({
         identifier: makeId(alarm.id, `date_${ds}`),
-        // override로 시각이 바뀐 날만 알림 배너 문구도 그 시각으로 — 아니면 알림엔 원래 시각이
-        // 뜨는데 실제로는 다른 시각에 울리는 불일치가 생긴다.
-        content: dw?.time ? { ...baseContent, body: tr('{time} 알람', { time: `${pad(hh)}:${pad(mm)}` }) } : baseContent,
+        content: dayBody === bodyText ? baseContent : { ...baseContent, body: dayBody },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: ft },
       });
     }
     if (isStaleGen(gen)) return;
-    // ⚠️ 네이티브는 override여도 bodyText를 원래 시각 그대로 넘긴다(고쳤다가 되돌림) —
-    // 이 문자열이 실제 발화 시 cancelExpoGroupReps(ringing.body)의 정규식 파싱으로 rep
-    // 슬롯 gkey(`${first.hour}_${first.min}`, scheduleGroupReps는 override를 모르는 고정값)를
-    // 재구성하는 유일한 통로다. 여기서 override 시각을 넣으면 gkey가 어긋나 rep 취소가
-    // 실패해서(+1분/+2분 보조 알림이 안 지워짐) 알람을 꺼도 잠시 뒤 다시 울린다.
-    // 대가로 override 날엔 네이티브 알림 문구(화면 텍스트)가 원래 시각으로 보일 수 있으나,
-    // 실제 발화 시각(ft/hh/mm)은 정확하다 — 문구 정확도보다 rep 취소 정확도가 우선이다.
-    scheduleNative(mainNativeId(alarm.id, nativeIdx), ft, title, bodyText, 'once', hh, mm, -1, soundOn, vibOn, volume, alarm.id, tone, cres, ds);
+    scheduleNative(mainNativeId(alarm.id, nativeIdx), ft, title, dayBody, 'once', hh, mm, -1, soundOn, vibOn, volume, alarm.id, tone, cres, ds);
     nativeIdx++;
     if (alarm.rm === 'once') break;
   }
@@ -345,7 +340,6 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
   const plan = groupRepPlan(active, overrides);
   if (!plan) return;
   const { gkey, next } = plan;
-  const [first] = active;
 
   // 묶음 라벨: 알람이 여러 개면 합침
   const label = active.length === 1
@@ -356,7 +350,8 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
 
   const repBase = {
     title: `⏰ ${label}`,
-    body: tr('{time} 알람', { time: `${pad(first.hour)}:${pad(first.min)}` }),
+    // 기준 울림 시각(plan.next — 하루 근무 변경·자정 넘는 퇴근 반영)의 시각. 원래 시각을 쓰면 바꾼 날 보조 알림이 원래 시각으로 떴다(12-09)
+    body: ringBody({ hour: next.getHours(), min: next.getMinutes() }),
     sound: notifSound(hasSound, groupTone(active)),
     vibrate: hasVib ? [0,200,150,200,150,200] : undefined,
     categoryIdentifier: 'alarm',
@@ -379,7 +374,7 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
 // ── 근무표 로테이션(rm==='pattern') 알람 보조 알림 — iOS 전용 ─────────────
 // 로테이션 알람은 날짜마다 시각이 달라 hour_min 묶음에 못 넣어 보조 알림이 아예 없었다(= iOS에서
 // 교대 근무자의 출퇴근 알람이 한 번 30초 울리고 끝). 알람별로 다음 발화 기준 묶음을 건다.
-// Android는 네이티브가 끌 때까지 울리고, 네이티브 끄기 경로의 Expo 취소(cancelExpoGroupReps)가
+// Android는 네이티브가 끌 때까지 울리고, 네이티브 끄기 경로의 Expo 취소(cancelExpoGroupReps — repGroupKeyForRing은 로테이션이면 null)가
 // grp_* 식별자만 알기 때문에 여기 alarm_{id}_rep*는 Android에선 걸지 않는다.
 export async function schedulePatternAlarmReps(alarm: Alarm, overrides: DayOverrides = {}, gen?: number, count = 0) {
   if (Platform.OS !== 'ios' || !alarm.active || count <= 0) return;

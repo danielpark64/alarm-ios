@@ -7,13 +7,46 @@
 // 보조 알림의 예약 시각·repIndex·alarmIds가 맞는 grp_* 칸만. 시각과 알람 id를 함께 보므로 같은 분에 다른 묶음 알람이 울려도 남의 칸을 안 지운다.
 // ⚠️ expoRepBelongsToRing은 android AlarmService.expoRepMatchesRing(Kotlin)과 같은 규칙이어야 한다(정적 체크 W1).
 import type { Alarm, DayOverrides } from '../constants';
-import { getNextFireDate } from './index';
+import { getNextFireDate, dayWorkFor, pad } from './index';
+import { t } from '../i18n/translate';
+
+// ── 하루 근무 변경 날 울림 문구(12-09 사용자 결정 "1.6.6에 고침") ──
+// 예전엔 끄기 뒷정리가 네이티브 본문 맨 앞 HH:MM으로 보조 알림 묶음 키(grp_시_분)를 만들어서, 본문을 원래 시각으로 묶어 둬야 했다
+// (22:10을 20:10으로 바꾼 날 알림 줄·워치에 "22:10 알람"). 이제 묶음 키는 울린 알람 id로 알람을 찾아 만들고(repGroupKeyForRing),
+// 본문은 그날 실제로 울리는 시각으로 쓴다(ringTimeOn → ringBody).
+
+/** 같은 시각 묶음 키 — 알람의 원래 시각("7_5"). 예약(groupRepPlan·index.ts groupRegular)과 끄기(repGroupKeyForRing)가 이것 하나만 쓴다 */
+export function groupKeyOf(a: Pick<Alarm, 'hour' | 'min'>): string {
+  return `${a.hour}_${a.min}`;
+}
+
+/** 근무일 ds에 이 알람이 울리는 시각 — 하루 근무 변경이 시각을 정했으면 그 시각, 아니면 원래 시각. 자정 넘는 퇴근도 근무일의 변경을 본다(발화일은 다음 날) */
+export function ringTimeOn(alarm: Alarm, ds: string, overrides: DayOverrides = {}): { hour: number; min: number } {
+  const dw = dayWorkFor(alarm, overrides[ds]);
+  return dw?.time ? { hour: dw.time.hour, min: dw.time.min } : { hour: alarm.hour, min: alarm.min };
+}
+
+/** 울림 알림 본문("20:10 알람") — 키가 {time}으로 시작한다(9개 언어 모두 본문 맨 앞이 HH:MM) */
+export function ringBody(time: { hour: number; min: number }): string {
+  return t('{time} 알람', { time: `${pad(time.hour)}:${pad(time.min)}` });
+}
+
+/**
+ * 네이티브로 울린 알람(baseAlarmId)을 끄거나 미룰 때 지울 Expo 보조 알림 묶음 키 — 본문이 아니라 알람 목록에서 찾는다.
+ * Android 보조 알림은 로테이션이 아닌 알람의 grp_{원래 시}_{원래 분}뿐이라 로테이션·모르는 id·없는 id는 null(지울 묶음 없음).
+ */
+export function repGroupKeyForRing(alarms: Alarm[], baseAlarmId: number | null | undefined): string | null {
+  if (baseAlarmId == null || baseAlarmId < 0) return null;
+  const a = alarms.find(x => x.id === baseAlarmId);
+  if (!a || a.rm === 'pattern') return null;
+  return groupKeyOf(a);
+}
 
 /** 같은 시각 묶음의 보조 알림 계획 — 식별자 바탕(grp_{원래 시}_{원래 분}), 기준 울림 시각(묶음에서 가장 가까운 실제 발화), 알람 id들 */
 export function groupRepPlan(active: Alarm[], overrides: DayOverrides = {}): { gkey: string; idBase: string; next: Date; alarmIds: number[] } | null {
   if (!active.length) return null;
   const [first] = active;
-  const gkey = `${first.hour}_${first.min}`;
+  const gkey = groupKeyOf(first);
   const nextDates = active.map(a => getNextFireDate(a, overrides)).filter(Boolean) as Date[];
   if (!nextDates.length) return null;
   // 기준은 실제 발화 시각(하루 근무 변경·자정 넘는 퇴근 반영) — 네이티브 메인 울림의 triggerAt과 같은 값

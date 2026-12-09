@@ -1260,6 +1260,26 @@ grep -q "alarmIds:" "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG 보조d
 grep -q "ANDROID_REP_COUNT      = 2" "$ROOT/src/constants/index.ts" && grep -q "EXPO_REP_COUNT = 2" "$_ASV" || _EG="$_EG 보조개수어긋남"
 [ -z "$_EG" ] && ok "" || fail "W1 Expo 보조 알림 —$_EG"
 
+# ⑪-2 12-09 하루 근무 변경 날 울림 문구(사용자 결정 "1.6.6에 고침") — 네이티브 울림 알림(9001)·보조 알림 본문이 원래 시각으로 떴다.
+#    원인: 끄기 뒷정리가 본문 맨 앞 HH:MM으로 묶음 키(grp_시_분)를 만들어 본문을 원래 시각으로 묶어 둬야 했다.
+#    (a) 본문에서 묶음 키를 만드는 코드가 없다(groupKeyFromBody·본문 정규식) — 키는 울린 알람 id로(repGroupKeyForRing)
+#    (b) 끄기·스누즈 뒷정리(alarmStopped·alarmSnoozed·consumeLast*·인앱 끄기/스누즈)가 cancelExpoGroupReps에 본문을 넘기지 않는다
+#    (c) 날짜 예약의 네이티브 본문·Expo 본문·보조 본문이 그날 실제 시각(ringTimeOn/ringBody, 보조는 plan.next)으로
+printf "  하루 근무 변경 날 울림 문구 = 바꾼 시각(본문으로 묶음 키 안 만듦) ... "
+_RB=""; _UANF="$ROOT/src/hooks/useAlarmNotifications.ts"; _CORE="$ROOT/src/utils/notifications/core.ts"
+grep -rn "groupKeyFromBody" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB groupKeyFromBody남음"
+grep -rnE "match\(/\^\(\\\\d\{2\}\):\(\\\\d\{2\}\)/\)" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB 본문시각정규식남음"
+grep -qE "export async function cancelExpoGroupReps\(groupKey" "$ROOT/src/utils/notifications/index.ts" || _RB="$_RB cancelExpoGroupReps가본문받음"
+grep -nE "cancelExpoGroupReps\([^)]*body" "$_UANF" >/dev/null && _RB="$_RB 뒷정리가본문넘김"
+grep -q "repGroupKeyForRing(" "$_UANF" || _RB="$_RB 뒷정리가알람id로키안찾음"
+grep -q "export function repGroupKeyForRing" "$ROOT/src/utils/repGuard.ts" || _RB="$_RB repGroupKeyForRing없음"
+_DL=$(awk '/^export async function scheduleAlarmTriggers/,/^}$/' "$_CORE")
+echo "$_DL" | grep -q "ringBody(ringTimeOn(" || _RB="$_RB 날짜예약본문이그날시각아님"
+echo "$_DL" | grep -E "scheduleNative\(mainNativeId" | grep -q "dayBody" || _RB="$_RB 네이티브본문이원래시각"
+awk '/^export async function scheduleGroupReps/,/^}$/' "$_CORE" | grep -q "ringBody(.*next" || _RB="$_RB 보조본문이원래시각"
+grep -q "cancelExpoGroupReps가 이걸 파싱" "$NATIVE_DIR/AlarmService.kt" && _RB="$_RB AlarmService옛주석"
+[ -z "$_RB" ] && ok "" || fail "하루 근무 변경 울림 문구 —$_RB"
+
 # ⑫ 12-09 검사반 W2·W3 — 늦은 울림 거르기 보강
 #    W2: 끈 기록은 짧게(3분)만 쓴다. 시계를 뒤로 돌려 끈 시각보다 지금이 앞이면 기록을 무시한다(정상 울림을 버리지 않게).
 #    W3: 늦은 울림을 버릴 때 다른 알람이 울리는 중이면 START_STICKY를 돌려 울림 서비스의 재시작 설정을 바꾸지 않는다.
