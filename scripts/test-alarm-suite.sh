@@ -1169,6 +1169,21 @@ node -e 'const p=require(process.argv[1]);const b=(((p.expo||{}).autolinking||{}
 node -e 'const p=require(process.argv[1]);process.exit(/patch-package/.test((p.scripts||{}).postinstall||"")?0:1)' "$ROOT/package.json" || _SP="$_SP postinstall없음"
 [ -z "$_SP" ] && ok "" || fail "스플래시 패치 —$_SP"
 
+# ⑦ 1.6.6 iOS '한 번' 알람이 울린 날 켜짐으로 남던 문제 — AlarmKit은 시스템이 울리고 끄므로 앱이 모른다.
+#    앱 시작·포그라운드 복귀 때 판정(순수 함수 firedOnceAlarmIds, logic-tests/once-fired.test.js)으로 끈다.
+#    iOS만(Android는 네이티브 끄기 뒷정리 afterNativeStop이 이미 끈다), 판정에 AlarmKit 목록(울리는 중·카운트다운이면 그대로)과
+#    스누즈 기록을 넣고, 끄기는 한 번의 save + rescheduleAll(취소 단일 진입점)로.
+printf "  1.6.6 iOS 한 번 알람: 울린 뒤 꺼짐(울림 중·스누즈 제외, iOS만) ... "
+_OF=""; _UA="$ROOT/src/hooks/useAlarms.ts"
+grep -q "export function firedOnceAlarmIds" "$ROOT/src/utils/snoozeCheck.ts" || _OF="$_OF 순수함수없음"
+grep -q "firedOnceAlarmIds(" "$_UA" || _OF="$_OF useAlarms가안부름"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "Platform.OS !== 'ios'" || _OF="$_OF iOS전용아님"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "listAlarmKit()" || _OF="$_OF AlarmKit상태안봄"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "getPendingSnoozes()" || _OF="$_OF 스누즈안봄"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "rescheduleAll(" || _OF="$_OF 끈뒤재예약안함"
+grep -q "AppState.addEventListener" "$_UA" || _OF="$_OF 포그라운드복귀때안봄"
+[ -z "$_OF" ] && ok "" || fail "iOS 한 번 알람 꺼짐 —$_OF"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

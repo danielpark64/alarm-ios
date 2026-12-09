@@ -126,3 +126,34 @@ export function alarmKitKeepIds(alarms: Alarm[], entries: AlarmKitEntry[], overr
   }
   return alarms.filter(a => a.active && !drop.has(a.id)).map(a => a.id);
 }
+
+// ── 1.6.6 iOS '한 번' 알람 — 울린 날 바로 꺼짐으로 ─────────────────────────────────────
+// AlarmKit은 시스템이 울리고 끄므로 앱은 끈 사실을 모른다 → 예전엔 다음 날 앱을 열 때(sd < 오늘)에야 꺼져, 울린 날 목록에 켜짐으로 남았다.
+// 앱 시작·포그라운드 복귀 때(useAlarms retireFiredOnceIos) 이 판정으로 끈다. Android는 네이티브 끄기 뒷정리(afterNativeStop)가 이미 끈다.
+
+/**
+ * 울리고 끝난 '한 번' 알람 id. 조건:
+ *  ① rm==='once'·켜짐·시작일 있음, 지금 일정으로 그 날짜·시각에 실제로 울리게 돼 있었다(이날 끄기 등으로 안 울린 날은 제외 — 다음 날 정리).
+ *  ② 발화 시각이 지났다 — Expo 경로(iOS 26 미만·AlarmKit 거부)는 보조 알림이 다 울릴 시간(expoRingMs)까지 기다린다.
+ *  ③ AlarmKit 경로면 그 알람의 AlarmKit 예약이 하나도 남지 않았다(울리는 중·다시 울림 대기·아직 예약됨이면 건드리지 않는다).
+ *  ④ 스누즈 대기(keepOnceForSnooze)가 아니다.
+ */
+export function firedOnceAlarmIds(
+  alarms: Alarm[],
+  o: { now: number; viaAlarmKit: boolean; entries: AlarmKitEntry[]; snoozes: PendingSnooze[]; overrides?: DayOverrides; expoRingMs: number },
+): number[] {
+  const out: number[] = [];
+  for (const a of alarms) {
+    if (a.rm !== 'once' || !a.active || !a.sd) continue;
+    const [y, m, d] = a.sd.split('-').map(Number);
+    const fire = new Date(y, m - 1, d, a.hour, a.min, 0, 0).getTime();
+    if (!Number.isFinite(fire)) continue;
+    const next = getNextFireDate(a, o.overrides ?? {}, new Date(fire - 60_000));
+    if (!next || next.getTime() !== fire) continue;
+    if (o.now < fire + (o.viaAlarmKit ? 0 : o.expoRingMs)) continue;
+    if (o.viaAlarmKit && o.entries.some(e => e.alarmId === a.id)) continue;
+    if (keepOnceForSnooze(a, o.snoozes)) continue;
+    out.push(a.id);
+  }
+  return out;
+}

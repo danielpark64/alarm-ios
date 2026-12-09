@@ -1,10 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alarm, WorkSegment, SoundMode, VibMode, ALARMS_STORAGE_KEY } from '../constants';
 import { todayStr, pruneSkips } from '../utils';
 import { rescheduleAll } from '../utils/notifications';
-import { getPendingSnoozes } from '../utils/notifications/snooze';
-import { keepOnceForSnooze } from '../utils/snoozeCheck';
+import { getPendingSnoozes, IOS_SNOOZE_RING_MS } from '../utils/notifications/snooze';
+import { listAlarmKit, alarmKitEnv } from '../utils/notifications/alarmkit';
+import { alarmKitEnabled } from '../utils/alarmkitRoute';
+import { keepOnceForSnooze, firedOnceAlarmIds } from '../utils/snoozeCheck';
 import { syncWidget } from '../utils/widgetSync';
 import { reconcileWorkPattern } from '../utils/workPattern';
 import { getDayOverridesCache, loadDayOverrides } from '../utils/dayOverrideStore';
@@ -46,7 +49,11 @@ export function useAlarms() {
       const today = todayStr();
       // Android 네이티브 기록 하나, iOS는 Expo 스누즈 기록 + AlarmKit 다시 울림 대기(1.6.4)
       const snooze = await getPendingSnoozes();
-      const migrated = loaded.map(a => (a.rm === 'once' && a.sd < today && a.active && !keepOnceForSnooze(a, snooze)) ? { ...a, active: false } : a);
+      // iOS(1.6.6): 오늘 울리고 끝난 '한 번' 알람도 끈다 — AlarmKit은 시스템이 끄므로 앱이 모른다(firedOnceAlarmIds 주석).
+      const firedToday = Platform.OS === 'ios'
+        ? firedOnceAlarmIds(loaded, { now: Date.now(), viaAlarmKit: alarmKitEnabled(alarmKitEnv()), entries: await listAlarmKit(), snoozes: snooze, expoRingMs: IOS_SNOOZE_RING_MS })
+        : [];
+      const migrated = loaded.map(a => (a.rm === 'once' && a.active && ((a.sd < today && !keepOnceForSnooze(a, snooze)) || firedToday.includes(a.id))) ? { ...a, active: false } : a);
       if (migrated.some((a, i) => a.active !== loaded[i].active)) {
         loaded = migrated;
         // ⚠️ nextId는 반드시 디스크에서 읽은 값을 그대로 다시 쓴다 — 예전엔 여기서 상수 100을 저장해,
@@ -74,6 +81,28 @@ export function useAlarms() {
     await AsyncStorage.setItem(KEY, JSON.stringify({ alarms: a, nextId: nid }));
     syncWidget(a, getDayOverridesCache());
   }, []);
+
+  // ── 1.6.6 iOS: 포그라운드로 돌아올 때 울리고 끝난 '한 번' 알람을 끈다 ─────────────────────
+  // 앱이 백그라운드에 살아 있으면 위 시작 판정이 다시 돌지 않는다. 판정은 firedOnceAlarmIds 하나(울리는 중·다시 울림 대기·스누즈면 그대로),
+  // 끄기는 한 번의 save + rescheduleAll(예약 취소는 그 안의 단일 진입점). Android는 afterNativeStop이 이미 끈다 — 손대지 않는다.
+  const alarmsRef = useRef(alarms); alarmsRef.current = alarms;
+  const nextIdRef = useRef(nextId); nextIdRef.current = nextId;
+  const loadedRef = useRef(loaded); loadedRef.current = loaded;
+  const retireFiredOnceIos = useCallback(async () => {
+    if (Platform.OS !== 'ios' || !loadedRef.current) return;
+    if (!alarmsRef.current.some(a => a.rm === 'once' && a.active)) return;
+    const [entries, snoozes] = await Promise.all([listAlarmKit(), getPendingSnoozes()]);
+    const ids = firedOnceAlarmIds(alarmsRef.current, { now: Date.now(), viaAlarmKit: alarmKitEnabled(alarmKitEnv()), entries, snoozes, overrides: getDayOverridesCache(), expoRingMs: IOS_SNOOZE_RING_MS });
+    if (!ids.length) return;
+    const next = alarmsRef.current.map(a => ids.includes(a.id) && a.active ? { ...a, active: false } : a);
+    alarmsRef.current = next;
+    setAlarms(next); await save(next, nextIdRef.current); await rescheduleAll(next, getDayOverridesCache());
+  }, [save]);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const sub = AppState.addEventListener('change', st => { if (st === 'active') retireFiredOnceIos().catch(() => {}); });
+    return () => sub.remove();
+  }, [retireFiredOnceIos]);
 
   const addAlarm = useCallback(async (data: Omit<Alarm,'id'|'active'>) => {
     const a: Alarm = { ...data, id: nextId, active: true };
