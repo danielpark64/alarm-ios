@@ -6,7 +6,7 @@
     "@expo/vector-icons": "^15.1.1",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@react-native-community/slider": "5.2.0",
-    "@susu/common": "git+file:///Users/daniel/Desktop/daniel-project/susu-common#v1.1.3",
+    "@susu/common": "git+file:///Users/daniel/Desktop/daniel-project/susu-common#v1.1.4",
     "expo": "~56.0.3",
     "expo-build-properties": "~56.0.27",
     "expo-clipboard": "~56.0.4",
