@@ -3,9 +3,11 @@
 //  2) 닫은 게 있으면 닫힘 애니메이션이 끝날 때까지 기다렸다가 카드를 띄운다(바로 띄우면 iOS가 무시).
 //  3) iOS: 띄웠는데 onShow가 안 오면(막혔음) 다시 닫고 카드를 새로 마운트(key)해 다시 띄운다 — RN 모달은 한 번 막히면
 //     스스로 다시 시도하지 않는다(_isPresented가 이미 YES).
+//  4) iOS: 재시도(RING_CARD_MAX_RETRY번)를 앱이 뒤에 있는 동안 다 써 버리면 돌아와도 관문이 다시 안 돌았다(12-09 검사반 W-c) —
+//     앞으로 돌아왔을 때 아직 카드가 안 떴으면 횟수를 0으로 돌리고 처음부터 다시 띄운다.
 // Android는 모달이 Dialog로 쌓여 카드가 늘 위에 뜨지만, 알람 우선으로 열린 모달은 똑같이 닫는다(기다리기·재시도는 iOS만).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { closeModalsForRinging, ringCardDelay, RING_CARD_SHOW_TIMEOUT_MS, RING_CARD_MAX_RETRY } from '../utils/ringingModals';
 import { dismissPresentedForRinging } from '../utils/notifications/alarmkit';
 
@@ -42,13 +44,23 @@ export function useRingCardGate(active: boolean): { visible: boolean; key: numbe
         }, Math.max(wait, 100));
       }, RING_CARD_SHOW_TIMEOUT_MS);
     };
-    (async () => {
+    const start = async () => {
       const wait = await clear();
       if (!alive) return;
       const show = () => { if (alive) { setVisible(true); watch(); } };
       if (wait > 0) timer = setTimeout(show, wait); else show();
-    })();
-    return () => { alive = false; if (timer) clearTimeout(timer); };
+    };
+    start();
+    // 4) 앞으로 돌아왔는데 아직 카드가 안 떴으면 재시도 횟수를 초기화하고 다시 띄운다(iOS만 — Android는 Dialog가 늘 위)
+    const sub = Platform.OS === 'ios' ? AppState.addEventListener('change', n => {
+      if (n !== 'active' || !alive || shownRef.current) return;
+      tries = 0;
+      if (timer) clearTimeout(timer);
+      setVisible(false);
+      setKey(k => k + 1); // 막혔던 모달 상태를 버리고 새로 마운트
+      start();
+    }) : null;
+    return () => { alive = false; if (timer) clearTimeout(timer); sub?.remove(); };
   }, [active]);
 
   const onShow = useCallback(() => { shownRef.current = true; }, []);

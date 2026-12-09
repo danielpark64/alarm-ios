@@ -1,5 +1,16 @@
 # 버그 이력
 
+## 2026-12-09 · [중간] verify-fix(b644736..e245ebe) WARN 3 — AlarmKit 끄기 실패 시 끌 곳 사라짐·미룬 재예약 늦음·카드 재시도 소진
+**증상**: W-a 앱 안 울림 카드 [끄기]·[5분 후 다시]가 결과 전에 카드를 닫고, Swift는 `try?`로 실패를 삼켜 JS가 개수를 안 봄 → 실패하면 카드가 사라진 채 계속 울림(끌 곳 없음, 알람-맨앞.md 위반 가능).
+W-b 앱이 켜진 채 잠금 화면·워치에서 끄면 미룬 재예약(울리는 동안 건너뛴 요일 예약의 바뀐 설정)이 다음 포그라운드 복귀까지 밀림.
+W-c ① 카드 재시도(5번·약 8초)를 앱이 뒤에 있는 동안 다 써 버리면 돌아와도 관문이 다시 안 돎 ② 첫 `check()`에 `.catch` 없음.
+**수정**: W-a Swift `stopAlerting`·`snoozeAlerting`이 do/catch로 성공만 세고 실패는 `failures`에 남김. JS `recheckIfIncomplete` — 처리 수가 요청보다 적으면(`alarmKitActionIncomplete`) 방금 누른 예약을 가리지 않고 AlarmKit 목록을 한 번 다시 읽어 아직 alerting이면 카드를 다시 띄움(자동 재시도 없음 — 무한 반복 없음).
+W-b `onAlarmsUpdated` 이벤트의 check에서 `alarmKitSettled`(울리는 중·다시 울림 대기·일시정지 0)이고 미룬 표시가 있을 때만 `runDeferredReschedule` — 표시를 재예약보다 먼저 지우고, `akDeferredBusyRef` 재진입 가드, 겹침은 rescheduleAll 세대 번호(isStaleGen). 앱 카드 [끄기]는 바로 재예약하므로 표시를 먼저 지움.
+W-c `useRingCardGate`가 포그라운드 복귀 때 아직 카드가 안 떴으면 재시도 횟수 0·새로 마운트·처음부터 다시. 첫 `check().catch(() => {})`.
+**재발 방지**: logic `alarmkit-ringing.test.js` W-a 5건·W-b 5건, 정적 "④ AlarmKit 끄기 실패 시 카드 복구·미룬 재예약·카드 재시도(WARN 3)" — 둘 다 먼저 레드.
+**같은 패턴 주의**: 결과를 기다리기 전에 화면을 닫는 버튼은 실패 시 되돌릴 길을 둔다. 이벤트에서 재예약할 땐 재예약이 같은 이벤트를 내므로 표시를 먼저 지우고 재진입을 막는다.
+파일: `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, `src/hooks/useAlarmNotifications.ts`, `src/hooks/useRingCardGate.ts`, `src/utils/snoozeCheck.ts`, `src/utils/notifications/alarmkit.ts`(주석).
+
 ## 2026-12-09 · [치명] 다른 팝업(RN 모달)이 열린 채 울리면 iOS 울림 카드가 안 떠 끌 곳이 없음(1.6.6 iOS 32 한계)
 **증상**: 116a5a2에서 iOS AlarmKit 울리는 중 앱 안 울림 카드(AlarmRinging, RN Modal)를 띄우게 했지만, 알람 편집 안 팝업(시작일 달력·소리 고르기·반복 방식 등)·달력 하루 근무 변경 팝업·공유 창 등 다른 RN 모달이 열려 있으면 iOS가 두 번째 모달 present를 조용히 무시(ios_nested_modal_silent_fail) — 시스템 배너는 앱이 앞이면 사라져 끌 곳이 없을 수 있었다.
 **원인**: RN Fabric 모달은 `_isPresented=YES`를 먼저 세우고 root VC에서 present — 이미 떠 있는 창이 있으면 실패하고 다시 시도하지 않음.

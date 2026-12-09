@@ -193,3 +193,17 @@ export function alarmKitRingState(alarms: Alarm[], alerting: AlarmKitEntry[], ov
     alarmIds: Array.from(new Set(alerting.map(e => e.alarmId).filter(id => id >= 0))),
   };
 }
+
+// ── 1.6.6 verify-fix(b644736..e245ebe) WARN 보완(12-09) ─────────────────────────────────────
+/** W-a: 앱 안 [끄기]·[5분 후 다시]가 요청한 것보다 적게 처리됐는지(실패·일부 실패·개수를 못 받음) — 그러면 AlarmKit 목록을 다시 읽어
+ *  아직 울리는 것이 있으면 카드를 다시 띄운다(카드만 사라진 채 계속 울리면 끌 곳이 없다 — 알람-맨앞.md). */
+export function alarmKitActionIncomplete(requested: number, done: number | null | undefined): boolean {
+  if (requested <= 0) return false;
+  return typeof done !== 'number' || done < requested;
+}
+
+/** W-b: 울림이 모두 끝났는지 — 울리는 중·다시 울림 대기·일시정지가 하나도 없으면 true. 이때만 미뤄 둔 재예약을 이벤트에서 한 번 돌린다
+ *  (울리는 중에 재예약하면 그 예약을 다시 건너뛰어 또 미뤄진다). */
+export function alarmKitSettled(entries: AlarmKitEntry[]): boolean {
+  return entries.every(e => e.state === 'scheduled');
+}

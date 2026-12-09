@@ -130,12 +130,17 @@ public class AlarmappAlarmKitModule: Module {
 
     // 1.6.6(12-09) 앱 안 울림 화면 — 울리는 중 앱을 열면 시스템 배너가 사라져 끌 곳이 없었다(알람-맨앞.md).
     // [끄기] = stop(요일 반복은 시스템이 다음 회차로 넘기고, 날짜 예약은 끝난다), [5분 후 다시] = countdown(예약 때 준 postAlert 분 뒤 다시 울림).
-    // 반환: 실제로 처리한 개수. 이미 꺼졌거나 없는 id는 조용히 건너뛴다.
+    // 반환: 실제로 처리한 개수(성공한 것만). 실패는 failures에 남긴다(12-09 검사반 W-a — 예전 try?는 실패를 삼켜 JS가 카드를 닫은 채
+    // 계속 울렸다). JS는 반환값이 요청보다 적으면 AlarmKit 목록을 다시 읽어 아직 울리면 카드를 다시 띄운다.
     AsyncFunction("stopAlerting") { (ids: [String]) -> Int in
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) {
         var n = 0
-        for k in ids { if let u = UUID(uuidString: k), (try? AlarmManager.shared.stop(id: u)) != nil { n += 1 } }
+        for k in ids {
+          guard let u = UUID(uuidString: k) else { Self.noteFailure("끄기 실패 잘못된 id \(k)"); continue }
+          do { try AlarmManager.shared.stop(id: u); n += 1 }
+          catch { Self.noteFailure("끄기 실패 \(k.prefix(8)) \(error.localizedDescription)") }
+        }
         return n
       }
       #endif
@@ -145,7 +150,11 @@ public class AlarmappAlarmKitModule: Module {
       #if canImport(AlarmKit)
       if #available(iOS 26.0, *) {
         var n = 0
-        for k in ids { if let u = UUID(uuidString: k), (try? AlarmManager.shared.countdown(id: u)) != nil { n += 1 } }
+        for k in ids {
+          guard let u = UUID(uuidString: k) else { Self.noteFailure("다시 울림 실패 잘못된 id \(k)"); continue }
+          do { try AlarmManager.shared.countdown(id: u); n += 1 }
+          catch { Self.noteFailure("다시 울림 실패 \(k.prefix(8)) \(error.localizedDescription)") }
+        }
         return n
       }
       #endif

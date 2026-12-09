@@ -17,7 +17,7 @@ import { t as tr } from '../i18n/translate';
 import { syncIosWidget } from '../utils/iosWidgetNative';
 import { requestAlarmKitIfNeeded, alarmKitEnv, listAlarmKitOrNull, stopAlarmKitAlerting, snoozeAlarmKitAlerting, onAlarmKitUpdated, consumeAlarmKitDeferred } from '../utils/notifications/alarmkit';
 import { cancelSnooze, scheduleIosSnooze } from '../utils/notifications/snooze';
-import { iosSnoozeId, iosSnoozeOrigin, iosSnoozeTargets, snoozeStillDue, alarmKitAlerting, alarmKitRingState, type PendingSnooze } from '../utils/snoozeCheck';
+import { iosSnoozeId, iosSnoozeOrigin, iosSnoozeTargets, snoozeStillDue, alarmKitAlerting, alarmKitRingState, alarmKitActionIncomplete, alarmKitSettled, type PendingSnooze } from '../utils/snoozeCheck';
 
 const { AlarmModule } = NativeModules;
 
@@ -378,14 +378,35 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   // 기존 울림 화면(AlarmRinging — Android와 같은 카드)을 띄운다. 밖(잠금 화면·워치·다이내믹 아일랜드)에서 끄면 화면도 닫는다.
   // 방금 끈·미룬 예약은 잠깐(AK_HANDLED_MS) 다시 띄우지 않는다 — 버튼을 누른 순간 이미 읽고 있던 목록이 화면을 되살리지 않게.
   const akHandledRef = useRef<{ ids: Set<string>; at: number }>({ ids: new Set(), at: 0 });
+  // W-a(12-09 검사반): [끄기]·[5분 후 다시]가 실패했을 때 버튼 쪽에서 목록을 한 번 다시 읽는 통로(아래 effect의 check)
+  const akRecheckRef = useRef<() => Promise<void>>(async () => {});
+  // W-b: 이벤트에서 미룬 재예약을 돌리는 중인지 — 재예약이 다시 AlarmKit 이벤트를 내므로 겹쳐 들어오지 않게
+  const akDeferredBusyRef = useRef(false);
   useEffect(() => {
     if (Platform.OS !== 'ios') return;
     const AK_HANDLED_MS = 3000;
-    const check = async () => {
+    // W-b(12-09 검사반): 앱이 켜진 채 잠금 화면·워치에서 끄면 다음 포그라운드 복귀가 없어 미룬 재예약(울리는 동안 건너뛴 요일 예약의
+    // 바뀐 설정)이 늦어졌다. AlarmKit 이벤트로 울림·다시 울림 대기가 모두 끝난 것을 보면 그때 한 번 돌린다.
+    // 루프 막기: 미룬 표시(deferred)를 재예약보다 먼저 지우고(재예약이 낸 이벤트는 표시가 없어 그냥 지나간다), 도는 중엔 다시 들어오지 않는다.
+    // 겹쳐 도는 다른 재예약과는 rescheduleAll 안의 세대 번호(isStaleGen)가 마지막 호출만 남긴다.
+    const runDeferredReschedule = async (entries: Parameters<typeof alarmKitSettled>[0]) => {
+      if (akDeferredBusyRef.current || !loadedRef.current) return;
+      if (!alarmKitSettled(entries)) return; // 아직 울리는 중·다시 울림 대기 — 표시는 남겨 둔다
+      if (!consumeAlarmKitDeferred()) return;
+      akDeferredBusyRef.current = true;
+      try {
+        lastRescheduleKeyRef.current = null;
+        await rescheduleAll(alarmsRef.current, getDayOverridesCache());
+      } finally {
+        akDeferredBusyRef.current = false;
+      }
+    };
+    const check = async (fromEvent = false) => {
       if (AppState.currentState === 'background') return; // 뒤에 있으면 다음 복귀 때 본다(시작 직후 'unknown'은 본다)
       await waitAlarmsLoaded();
       const entries = await listAlarmKitOrNull();
       if (entries === null) return; // 못 읽었으면 지금 화면 그대로
+      if (fromEvent) await runDeferredReschedule(entries);
       const h = akHandledRef.current;
       const recent = Date.now() - h.at < AK_HANDLED_MS;
       const alerting = alarmKitAlerting(entries).filter(e => !(recent && h.ids.has(e.id as string)));
@@ -398,11 +419,20 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
         setRinging(prev => (prev?.source === 'alarmkit' ? null : prev));
       }
     };
-    check();
-    const off = onAlarmKitUpdated(() => { check().catch(() => {}); });
+    akRecheckRef.current = () => check();
+    check().catch(() => {}); // W-c: 첫 확인도 오류를 삼킨다(처리 안 된 Promise 거절 방지)
+    const off = onAlarmKitUpdated(() => { check(true).catch(() => {}); });
     const sub = AppState.addEventListener('change', n => { if (n === 'active') check().catch(() => {}); });
-    return () => { off(); sub.remove(); };
+    return () => { off(); sub.remove(); akRecheckRef.current = async () => {}; };
   }, []);
+
+  // W-a: 버튼이 요청한 것보다 적게 처리됐으면(실패·일부 실패) 방금 누른 예약을 가리지 않고 목록을 바로 다시 읽어 아직 울리면 카드를 다시 띄운다.
+  // 한 번만 읽는다(자동으로 다시 끄기를 시도하지 않는다) — 무한 반복 없음. 다시 뜬 카드는 사용자가 다시 누른다.
+  const recheckIfIncomplete = async (requested: number, done: number) => {
+    if (!alarmKitActionIncomplete(requested, done)) return;
+    akHandledRef.current = { ids: new Set(), at: 0 };
+    await akRecheckRef.current().catch(() => {});
+  };
 
   // AlarmKit 울림 화면 [끄기] — 울리는 것 전부 멈춘다(겹쳐 울린 한 번+요일도 한 번에). 요일 반복은 시스템이 다음 회차로 넘기고,
   // '한 번' 알람은 여기서 바로 끈다(398800d와 같은 결과 — 시작·복귀 때 firedOnceAlarmIds도 같은 판정). 보조 알림(Expo)은 AlarmKit 알람에 없다.
@@ -411,8 +441,10 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     const ids = r.akIds ?? [];
     akHandledRef.current = { ids: new Set(ids), at: Date.now() };
     setRinging(null);
-    await stopAlarmKitAlerting(ids);
+    const done = await stopAlarmKitAlerting(ids);
+    await recheckIfIncomplete(ids.length, done);
     lastRescheduleKeyRef.current = null;
+    consumeAlarmKitDeferred(); // 여기서 바로 재예약하므로 이벤트 쪽(W-b)이 한 번 더 돌지 않게
     const onces = alarmsRef.current.filter(a => (r.alarmIds ?? []).includes(a.id) && a.rm === 'once' && a.active);
     if (onces.length) for (const a of onces) await updateAlarmRef.current(a.id, { active: false }); // updateAlarm이 재예약한다
     else if (loadedRef.current) await rescheduleAll(alarmsRef.current, getDayOverridesCache());
@@ -422,7 +454,8 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     const ids = r.akIds ?? [];
     akHandledRef.current = { ids: new Set(ids), at: Date.now() };
     setRinging(null);
-    await snoozeAlarmKitAlerting(ids);
+    const done = await snoozeAlarmKitAlerting(ids);
+    await recheckIfIncomplete(ids.length, done);
     lastRescheduleKeyRef.current = null;
   };
 

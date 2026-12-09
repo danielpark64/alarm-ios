@@ -148,8 +148,9 @@ export function stopIosPreview() { try { native?.stopPreview?.(); } catch {} }
 // ① rescheduleAll이 cancelAll(keepIds) 뒤에도 남는 예약(울리는 중·다시 울림 대기 — snoozeCheck.alarmKitSurvivorIds)을 여기 적어 두면
 //    core.ts 요일 갈래가 그 UUID를 다시 걸지 않는다(다시 걸면 Swift가 먼저 cancel해 울림이 끊기고 다음 주로 넘어갔다).
 //    남은 것이 있으면 deferred를 세운다 — 울림이 끝난 뒤 다음 포그라운드 재예약이 반드시 한 번 더 돌아 바뀐 설정(요일·소리·이름, 이날 끄기로
-//    날짜 갈래로 옮겨 간 경우의 옛 요일 예약 정리)을 반영하게(useAlarmNotifications가 변경 감지 키를 비운다). 이벤트로 재예약하지 않는다 —
-//    재예약도 AlarmKit 이벤트를 내므로 카운트다운 중 무한히 돈다.
+//    날짜 갈래로 옮겨 간 경우의 옛 요일 예약 정리)을 반영하게(useAlarmNotifications가 변경 감지 키를 비운다).
+//    앱이 앞에 있는 채 밖(잠금 화면·워치)에서 끄면 복귀가 없으므로, AlarmKit 이벤트에서 울림·다시 울림 대기가 모두 끝났을 때만
+//    한 번 돌린다(12-09 W-b, useAlarmNotifications runDeferredReschedule) — 표시를 먼저 지우고 재진입을 막아, 재예약이 낸 이벤트로 다시 돌지 않는다.
 let busy = new Set<string>();
 let deferred = false;
 export function setAlarmKitBusy(ids: string[]) { busy = new Set(ids); if (ids.length) deferred = true; }

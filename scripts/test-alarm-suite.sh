@@ -1380,6 +1380,35 @@ grep -q "useRingCardGate(" "$ROOT/app/index.tsx" && grep -q "onShow={ringCard.on
 grep -q "onShow={onShow}" "$ROOT/src/components/AlarmRinging.tsx" || _MD="$_MD 카드onShow없음"
 [ -z "$_MD" ] && ok "" || fail "③ 울릴 때 모달 닫기 —$_MD"
 
+# ⑰ 12-09 verify-fix(b644736..e245ebe) WARN 3건 — 1.6.6에서 보완
+#  W-a: 앱 안 [끄기]·[5분 후 다시]가 실패하면 카드만 사라지고 계속 울렸다(Swift try?가 실패를 삼키고 JS는 개수를 안 봄).
+#       Swift는 실패를 기록하고 실제 처리 수만 돌려주고, JS는 요청보다 적으면 AlarmKit 목록을 다시 읽어 아직 울리면 카드를 다시 띄운다.
+#  W-b: 앱이 켜진 채 잠금 화면·워치에서 끄면 미룬 재예약이 다음 복귀까지 밀렸다 → AlarmKit 이벤트에서 울림이 다 끝났고 미룬 게 있을 때 한 번.
+#  W-c: 카드 재시도를 백그라운드에서 다 써 버리면 복귀 때 관문이 안 돎 → 포그라운드 복귀 때 횟수 초기화·다시 확인. 첫 check()에 .catch.
+printf "  ④ AlarmKit 끄기 실패 시 카드 복구·미룬 재예약·카드 재시도(WARN 3) ... "
+_W3=""; _UAN="$ROOT/src/hooks/useAlarmNotifications.ts"
+for _fn in stopAlerting snoozeAlerting; do
+  _blk=$(awk "/AsyncFunction\(\"$_fn\"\)/,/^    }\$/" "$_AKS")
+  echo "$_blk" | grep -q "try?" && _W3="$_W3 Swift${_fn}실패삼킴"
+  echo "$_blk" | grep -q "noteFailure(" || _W3="$_W3 Swift${_fn}실패기록없음"
+done
+for _fn in stopAlarmKitRing snoozeAlarmKitRing; do
+  _blk=$(awk "/const $_fn = async/,/^  };/" "$_UAN")
+  echo "$_blk" | grep -qE "const done = await (stop|snooze)AlarmKitAlerting\(" || _W3="$_W3 ${_fn}개수안받음"
+  echo "$_blk" | grep -q "recheckIfIncomplete(ids.length, done)" || _W3="$_W3 ${_fn}다시확인없음"
+done
+_blk=$(awk '/const recheckIfIncomplete = async/,/^  };/' "$_UAN")
+echo "$_blk" | grep -q "alarmKitActionIncomplete(" && echo "$_blk" | grep -q "akRecheckRef.current()" || _W3="$_W3 실패판정·다시읽기없음"
+grep -q "alarmKitSettled(" "$_UAN" || _W3="$_W3 울림끝판정없음"
+awk '/const runDeferredReschedule = async/,/^    };/' "$_UAN" > /tmp/.w3b.$$ 2>/dev/null
+grep -q "consumeAlarmKitDeferred()" /tmp/.w3b.$$ && grep -q "akDeferredBusyRef.current" /tmp/.w3b.$$ || _W3="$_W3 이벤트미룬재예약없음"
+# deferred를 재예약보다 먼저 소비해야 재예약이 낸 이벤트가 다시 재예약을 부르지 않는다
+awk '/consumeAlarmKitDeferred\(\)/{if(!a)a=NR} /rescheduleAll\(/{if(!b)b=NR} END{exit !(a && b && a<b)}' /tmp/.w3b.$$ || _W3="$_W3 미룬표시를먼저안지움"
+rm -f /tmp/.w3b.$$
+grep -qE "^    check\(\);" "$_UAN" && _W3="$_W3 첫check에catch없음"
+grep -q "AppState.addEventListener" "$ROOT/src/hooks/useRingCardGate.ts" && grep -q "tries = 0" "$ROOT/src/hooks/useRingCardGate.ts" || _W3="$_W3 카드재시도복귀초기화없음"
+[ -z "$_W3" ] && ok "" || fail "④ AlarmKit WARN 3 —$_W3"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

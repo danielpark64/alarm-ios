@@ -227,6 +227,26 @@ logic 808/0 · 정적 126/0 · i18n 누락 없음(새 문구 없음) · tsc 기�
 **디자인:** susu-design PASS 5 / WARN 0 / FAIL 0(모양 변경 없음, 새 문구 없음).
 **한계(숨기지 않음):** 재시도 경로(onShow 안 옴)·Alert/공유 창 네이티브 닫기는 기기에서 일부러 재현하지 못함(코드·정적만). 팝업에서 고르던 값은 울리면 사라짐(알람 우선 — 사용자 결정 필요 시 보완).
 
+## verify-fix(b644736..e245ebe) PASS·WARN 3 처리 (12-09 밤) — vc28·iOS 34
+
+| WARN | 문제 | 고친 방법 |
+|---|---|---|
+| W-a(최우선) | 앱 안 [끄기]·[5분 후 다시]가 결과 전에 카드를 닫고 Swift `try?`가 실패를 삼켜 실패해도 카드 없이 계속 울릴 수 있음 | Swift `stopAlerting`·`snoozeAlerting` do/catch — 성공만 세고 실패는 `failures`에 기록. JS `recheckIfIncomplete`: 처리 수 < 요청 수(`alarmKitActionIncomplete`)면 방금 누른 예약을 가리지 않고 AlarmKit 목록을 한 번 다시 읽어 아직 alerting이면 카드를 다시 띄움(자동 재시도 없음 — 무한 반복 없음) |
+| W-b | 앱이 켜진 채 잠금 화면·워치에서 끄면 미룬 재예약이 다음 복귀까지 밀림 | `onAlarmsUpdated` 이벤트 check에서 `alarmKitSettled`(울리는 중·다시 울림 대기·일시정지 0) + 미룬 표시 있을 때만 `runDeferredReschedule` 한 번 — 표시를 먼저 지우고, `akDeferredBusyRef` 재진입 가드, 겹침은 rescheduleAll 세대 번호. 카드 [끄기]는 바로 재예약하므로 표시를 먼저 지움 |
+| W-c | ① 카드 재시도 5번을 앱이 뒤에 있는 동안 다 쓰면 복귀 때 관문이 안 돎 ② 첫 `check()`에 catch 없음 | ① `useRingCardGate`가 포그라운드 복귀 때 카드가 아직 안 떴으면 횟수 0·새로 마운트·처음부터 ② `check().catch(() => {})` |
+
+**검사(TDD — 먼저 레드):** logic `alarmkit-ringing.test.js` W-a 5·W-b 5건(함수 없음 FAIL → PASS), 정적 "④ AlarmKit 끄기 실패 시 카드 복구·미룬 재예약·카드 재시도(WARN 3)" FAIL(13개 항목) → PASS. logic 831/0 · 정적 128/0 · i18n 누락 없음(새 문구 없음) · tsc 기존 1건(ReactotronConfig).
+**미니(iPad mini 6, 1.6.6(34) 설치, 무음 시험 알람 — iPad는 진동 없음) [직접]:**
+| # | 시험 | 결과 | 캡처 |
+|---|---|---|---|
+| a | 한 번(23:30)+요일(23:30) 함께 울림, 홈에서 → 앱 열기 → 카드 [끄기] | alerting 0, 요일 `weekly 23:30` 1건(다음 주), 한 번 알람 꺼짐, Expo 0·presented 0·failures 0 ✓ | `166-ios34-a1~a3-*.png` |
+| b | 앱 앞에서 요일 울림(배너+카드) → 배너 X | 카드 닫히고 알람 목록으로, 요일 `weekly 23:48` 다음 주 1건, failures 0 ✓ | `166-ios34-e1~e2-*.png` |
+| c | 한 번 알람 울리는 중 앱 열기 → 홈 → 다시 열기 | 두 번 다 카드 뜸 → [끄기] → 한 번 알람 꺼짐·AlarmKit에서 빠짐 ✓ | `166-ios34-d1~d3-*.png` |
+| d | 앱 앞 울림 → [5분 후 다시] → 카운트다운 중 알람 추가(재예약이 countdown을 남김 = 미룬 표시) → 다시 울림 → 배너 X | 다시 울림 배너 뜸, 끈 뒤 요일 `weekly 23:39` 다음 주 1건·failures 0 ✓. 단 다시 울릴 때 다른 창이 미니에서 사진첩을 앞에 띄워(교대알람은 뒤) 이벤트 경로가 아니라 복귀 경로로 처리됨 — 그 캡처 2장은 사진첩 화면(가족 사진)이라 지움 | `166-ios34-c1~c2-*.png` |
+정리: `clearTestAlarms` 뒤 알람 0·Expo 0·AlarmKit 0·presented 0(시험 전도 0) [직접].
+**한계(숨기지 않음):** W-a 실패 경로(AlarmKit stop/countdown이 오류)는 기기에서 만들 수 없어 logic·정적으로만. W-b "앱이 앞에 있는 채 밖에서 끄면 미룬 재예약이 이벤트로 돎"은 미니에서 그대로 재현 못 함 — 미룬 표시가 생기려면 울리는 중 재예약(앱 복귀·링크)이 필요한데 그러면 시스템 배너가 사라져 밖에서 끌 곳이 없고(iPad는 잠금 화면 버튼도 없음), 울리는 동안엔 카드가 화면을 덮어 설정을 바꿀 수도 없음. AlarmKit 목록이 제목·요일을 안 돌려줘 "바뀐 설정 반영"도 목록으로 못 봄 → logic·정적. 이벤트로 카드가 닫히는 것(b)과 무한 반복 없음(끈 뒤 목록·failures 그대로)만 기기 확인.
+**32·노트(vc28):** 무음(VIBRATE ignore) 스위트 130/0 둘 다, 끝나고 VIBRATE allow(appops get 확인), 대기 예약 0·0. 세이람은 두 기기 다 맨 앞 아님(32 교대알람·노트 런처) [직접].
+
 ## 기기별
 
 - **32(RF9R3049REV, Android 13)**: vc18 덮어 설치, 스위트 118/0, 다른 앱 위 울림·홈·뒤로·끄기·재울림 없음, crash 0. 다른 창이 세이람·사진첩을 쓰던 중이라(맨 앞 세이람/사진첩 MainActivity — 울림 화면 아님) 짧게만 씀.
