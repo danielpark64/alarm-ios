@@ -8,9 +8,9 @@
 | 항목 | 값 |
 |---|---|
 | 버전 | 1.6.6 (app.json·iOS MARKETING_VERSION·Android versionName) |
-| Android | versionCode **21** (12-09 저녁 시계 큰 글자 잘림 고침 85463be 반영 뒤 다시 빌드, 생성 JS 폴더 지우고 번들 새로 만듦 [직접]. vc20은 배너 v1.1.5 판, vc19는 47·23·광고 문구 판. Play 최대 17 [직접]) |
-| iOS | 빌드 **27** (`npm run testflight` 업로드 완료 [직접], 아카이브 main.jsbundle이 26과 다름 확인 [직접]. 24~26도 TestFlight에 있으나 시계 고침 전 판 — 제출은 27로). 미니에 27을 Release 개발 서명으로 직접 설치·실행 [직접, `166-시계-27-미니-실행.png`] |
-| AAB | `~/Desktop/교대알람-1.6.6-vc21.aab` (vc20 파일 지움 [직접]). 32·노트에 vc21 덮어 설치, 스위트 각 121/0 [직접] |
+| Android | versionCode **22** (12-09 밤 검사반 W1~W4 고침 반영 뒤 다시 빌드, 생성 JS 폴더(assets/react·res/react) 지우고 번들 새로 만듦 [직접]. vc21은 시계 큰 글자 판, vc20 배너 v1.1.5, vc19 47·23·광고 문구 판. Play 최대 17) |
+| iOS | 빌드 **28** (`npm run testflight` 업로드 완료 [직접] — W4 포함. 24~27도 TestFlight에 있으나 제출은 28로). 미니에 28을 Release 개발 서명으로 직접 설치 [직접] |
+| AAB | `~/Desktop/교대알람-1.6.6-vc22.aab` (vc21 파일 지움 [직접]). 32·노트에 vc22 덮어 설치 — 스위트 결과는 아래 "검사반 W1~W5" |
 | 스토어 상태(12-09 조회) | Play production 1.6.4 vc17 completed, App Store 1.6.5 READY_FOR_SALE — **두 스토어 모두 심사 중인 판 없음** [직접] |
 
 ## 1.6.6에 든 것
@@ -78,6 +78,32 @@ e94ed17 음력 연간 1월분 빠짐(고친버그 46) · 69ede68 매월 N일 없
 | A. 스토어 설명 1.6.6에 같이(준비만) | ✓ 준비 | 위 3절 "스토어 설명" 줄. **'광고' 말 뺌(12-09 사용자 결정)**: 짧은 설명 9개 언어(가입·로그인 없는 무료 앱 / Free, no sign-up / 登録不要の無料アプリ / 免注册的免费应用 / 免註冊的免費 App / Gratis y sin cuenta / Gratuit et sans compte / Gratis & ohne Konto / Grátis e sem cadastro), 긴 설명 9개 언어 "🚫 광고 없음 · 로그인 없음 · 서버 전송 없음" → "🔒 로그인 없음 · 서버 전송 없음"(App Store 쪽은 이모지 없이), 한국어 "광고 없이 딱 필요한 기능만" → "딱 필요한 기능만". 대상: aso/draft·`*-full-2026-11-29.txt`·play-listing-1.6.6.json·asc-1.6.6-metadata.json·ko-draft, asc/1.6.6 15개 로캘. 남은 '광고' 낱말 0, 키워드엔 광고 낱말 없음, 길이 짧은 설명 ≤72·키워드 ≤91·부제 ≤30 [직접]. **Play Console '광고 포함' 선언: 못 봄** — 이 맥 Chrome 계정이 개발자 계정이 아님(가입 화면) → **사용자 확인 필요** |
 | B. iOS '한 번' 알람 울린 날 꺼짐 | ✓ | 커밋 `398800d`. 판정 `firedOnceAlarmIds`(snoozeCheck.ts): 발화 시각 지남 + 그 알람의 AlarmKit 예약이 하나도 없음(울리는 중·다시 울림 대기·예약됨이면 그대로) + 스누즈 아님, Expo 경로는 보조 알림 6분 뒤. 앱 시작·앞으로 올 때 한 번의 save+rescheduleAll. TDD: logic-tests once-fired 15건·정적 체크 ⑦ 먼저 레드 → 그린 [직접]. **미니**: 진동만 '한 번' 알람(AlarmKit) — 울리는 중(alerting) 앱을 두 번 앞으로 가져와도 켜짐 유지 [직접], 시스템 배너 [중단] 누른 뒤 앱 열자 꺼짐으로 바뀜(12:41 알람) [직접, `166-미니-중단뒤앱열기-꺼짐.png`]. 첫 시험분(12:36)은 [중단]을 못 누르고 울림이 끝난 뒤 앱을 열자 꺼짐 — 같은 결과. Android 동작 그대로(노트·32 끈 뒤 꺼짐) [직접] |
 | C. 매주(요일) 반복 AlarmKit 실제 울림 | ✓ | 미니: `testWeekly=1`로 수요일 12:43 '기타·진동만' 요일 알람 → AlarmKit `weekly 12:43` 한 건 예약 → 12:43:09 울림 배너 → [중단] → 알람 켜짐 유지, 다음 주 `weekly 12:43` 예약 남음 [직접, `166-미니-요일반복-울림배너.png`]. 소리 알람·잠금 화면 전체 화면은 미니에서 안 봄 |
+
+## 검사반 W1~W5 (12-09 밤, verify-fix·alarm-logic 출시 전 검사 → 처리)
+
+| 칸 | 찾은 것 | 처리 |
+|---|---|---|
+| **W1** | 고친버그 47 보강 — JS `showRepNotification`은 expo-notifications가 앱 RESUMED일 때만 `handleNotification`을 불러(ExpoHandlingDelegate) 앱이 뒤에 있을 때(실제 버그 상황) 안 먹음. 메인 울림 중 +1/+2분 Expo 보조 알림이 [끄기] 줄을 밀어냄 | ✓ 고침(사용자 결정 "폰 쓰는 중에만 막기"). `AlarmService.scheduleExpoRepGuard`: 울림 시작 때 보조 알림(grp_{시}_{분}_rep1·2) 시각 5초 전 판단을 걸어 두고, 그때 **메인이 같은 묶음을 울리는 중 + 폰 사용 중(화면 켜짐·잠금 풀림)**이면 그 한 칸만 `NotificationsService.removeScheduledNotifications`(세이람 ExpoTwin 방식). 화면 꺼짐·잠금이면 그대로(워치 재진동·전체 화면). 메인 프로세스가 죽으면 Handler도 사라져 아무것도 안 지움 → 예비 그대로. 끄기·스누즈·onDestroy(`onRingingEnded`)에서 판단을 거둠. 단일 진입점과의 관계: 묶음 전체 취소는 여전히 `cancelRepSeries`뿐, 여기는 "울릴 차례인 한 칸"만(나머지는 예비로 남겨야 해서) — Android 보조는 2칸뿐이라 iOS REP_MAX 문제와 무관(core.ts·AlarmService 주석). 한계: 하루 근무 변경으로 시각이 바뀐 알람은 묶음 키(원래 시각)와 본문 시각이 달라 못 지움 → 예전처럼 보조 알림이 올라옴(덜 막는 쪽). 정적 ⑪ |
+| **W2** | `isStaleRing`이 오래된 끈 기록(10분 보관)도 씀 — 시계를 뒤로 돌리면 정상 울림을 버릴 수 있음 | ✓ 끈 기록은 3분만 유효(`STOPPED_VALID_MS`), 지금이 끈 시각보다 앞(시계 뒤로)이면 무시. 정적 ⑫ |
+| **W3** | 늦은 울림을 버릴 때 다른 알람이 울리는 중이어도 `START_NOT_STICKY` → 울림 서비스의 재시작 설정이 바뀜 | ✓ 울리는 중이면 `START_STICKY` 유지. 정적 ⑫ |
+| **W4** | iOS `listAlarmKit()`가 오류를 `[]`로 삼켜 한 번 알람 끄기 판정이 "예약 없음 = 울리고 끝남"으로 읽을 수 있음 | ✓ `listAlarmKitOrNull()`(오류 null) 추가, `firedOnceAlarmIds`는 AlarmKit 경로에서 null이면 아무것도 안 끔. 시작 판정·앱 복귀 판정 둘 다 새 함수. 다른 호출부(재예약·스누즈 목록·개발 보고)는 `listAlarmKit()` 그대로 빈 배열. logic once-fired W4 3건(먼저 레드) · 정적 ⑬ |
+| **W5** | `@susu/common`이 이 맥 전용 `git+file:///Users/daniel/Desktop/daniel-project/susu-common#v1.1.5` 경로, lockfile이 expo-splash-screen **56.0.9** 고정(고친버그 56 `patches/expo-splash-screen+56.0.9.patch`·buildFromSource가 이 판에 맞춤) | 그대로 둠 — **이 맥에서만 빌드**. 다른 맥·CI에서 `npm install`하면 공용 묶음 경로가 없어 깨지고, expo-splash-screen이 올라가면 패치가 안 붙는다(patch-package 경고) |
+
+TDD: ⑪⑫⑬·once-fired W4를 먼저 넣고 FAIL 확인(정적 118/4) → 고침 → 정적 **122/0**, logic-tests **710/0**, i18n 누락 없음, tsc 기존 1건 [직접].
+
+기기 시험(무음 — appops VIBRATE ignore, '다른 앱 위에 표시' SYSTEM_ALERT_WINDOW deny로 울림 화면이 앞에 안 오게 → 앱이 뒤에 있는 실제 상황) [직접]:
+| 시험 | 32(RF9R3049REV, Android 13) | 노트(R3CM909QRGK, Android 12) |
+|---|---|---|
+| ① 폰 사용 중(잠금 풀림·설정 앱 앞) 1분·2분에 Expo 보조 알림이 안 올라옴 | ✓ 1/1(2분 넘게 둠: 로그 `expo rep cancelled (phone in use) grp_18_53_rep1·rep2`, +66·+126초 알림 줄에 grp_* 없음) + 끄기 시험 5번 모두 rep1 취소 로그 | ✓ 1/1(rep1·rep2 취소) + 끄기 시험 3번 모두 rep1 취소 |
+| ② 58~62초(실제 +59.1~59.5초)에 9001 [끄기] → 꺼지고 다시 안 울림(+140초까지 서비스 0·알림 0) | ✓ **5/5** | ✓ **3/3** |
+| ③ 화면 끄고(+30초) 기다림 → 보조 알림이 예전처럼 옴 | ✓ **2/2**(`expo rep kept as backup`, grp_*_rep1·rep2 알림 줄에 올라옴) | ✓ 1/1 |
+| ④ 메인 죽임 → 예비 보조 알림이 울림 | ✓ 1/1 — `am crash`(+20초)로 프로세스를 죽임 → +60초 grp_19_31_rep1 올라옴. 시스템이 1초 뒤 울림 서비스를 다시 살렸고(START_STICKY), +60초 네이티브 보조 슬롯이 새 울림을 시작한 뒤라 rep2는 "메인 살아 있음·사용 중"으로 취소(설계대로). **강제 종료(force-stop)는 안 씀** — Android가 그 앱의 AlarmManager 예약(Expo 보조 포함)을 전부 지워 예비 자체가 없어짐(플랫폼 동작, 예전과 같음) | 안 함(축약) |
+| crash(유도한 것 빼고)·`stale ring dropped` | crash 0, stale 로그 0 | crash 0, stale 로그 0 |
+| 표시 권한 켠 뒤 무음 시험 알람 1번 | ✓ 울림 화면(테스트 알람·끄기·5분 후 다시)이 설정 앱 위 맨 앞 — `~/Desktop/스크린샷/166-vc22-32-표시허용-울림맨앞.png` | (③ 뒤 표시 권한 켜고 앱을 열어 울림 화면에서 끔) |
+| 기기 스위트(vc22) | **124/0** | **124/0** |
+
+원상복구: 두 기기 appops VIBRATE·SYSTEM_ALERT_WINDOW 모두 allow(시험 전과 같음), `clearTestAlarms`로 시험 알람 지움, 대기 예약 0건 [직접]. 시험 중 실수: 32 첫 끄기 시험 2번은 같은 딥링크 주소라 알람이 안 만들어졌고 그 자리를 눌러 YouTube 알림 본문이 한 번 눌렸음(결과에서 뺌). ③ 첫 판 뒤 자동 끄기 좌표가 묶인 알림(그룹)에 맞지 않아 다음 판 알람이 앞 울림을 이어받음 — 손으로 끔. 32에서 한때 맨 위가 사진첩(albummory)이었음 — 다른 창이 쓰던 것으로 보임.
+iOS 미니(1.6.6(28) Release 개발 서명 설치): 무음 '한 번' 테스트 알람 19:01 AlarmKit 울림 → 배너 [중단] → 앱 열자 꺼짐, AlarmKit 예약 0 — W4 기본 흐름 회귀 없음. `clearTestAlarms`로 지움(알람 0·Expo 0·AlarmKit 0) [직접]. W4의 "목록 오류" 경로 자체는 기기에서 만들 수 없어 logic-tests로만 확인.
 
 ## 기기별
 
