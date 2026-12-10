@@ -287,3 +287,9 @@ PASS 6 / WARN 1 / FAIL 0. 잘림 없음(SE 독·프, A32 독), 한국어 모양 
 - [x] '단일 터치 동작 선호' 꺼짐 확인(사용자 캡처) — 시스템 잠금 화면 알람은 밀어서 끄기
 - [x] 잠근 채 울림 → 아무 데나 건드려도 안 꺼지고 밀어서 꺼짐 — 사용자 "응 잘되"(12-10 채팅)
 - [x] 앱 안 울림 카드 '밀어서 끄기' 모양 — 사용자에게 캡처(166-ios35-1-울림.png) 보여 준 뒤 "응 잘되"
+
+## verify-fix a7c4f57..c1fd730 (12-10) — FAIL 0, WARN 3
+- [x] 정적 130/0·logic 844/0·tsc 기존 1건
+- WARN-1 밀어서 끄기 accessibilityRole="adjustable"이 "위아래로 쓸어 조절"로 안내 → `button`으로 고침(두 번 탭 activate로 끔)
+- WARN-2 VoiceOver(미니)·TalkBack(32) 두 번 탭으로 꺼지는지 실기기 확인 → 빌드 36/vc30에서
+- WARN-3 actWithRetry 두 번째 개수를 믿으면 안전망 건너뜀 가능 → 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록으로 확인하게 고침

@@ -435,13 +435,14 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   };
 
   // 12-10 사용자 결정 "이번 판에 고침": 끄기·미루기가 AlarmKit에서 일부라도 실패하면 바로 안전망('한 번' 꺼짐·재예약, 카드 다시 확인)으로
-  // 떨어지지 말고 잠깐 뒤 한 번만 더 시도한다(무한 반복 없음). 두 번째 호출에선 처음 성공한 예약이 실패로 셀 수 있어 합을 요청 수로 자른다.
+  // 떨어지지 말고 잠깐 뒤 한 번만 더 시도한다(무한 반복 없음). 두 번째 호출의 개수는 믿지 않는다(이미 멈춘 예약이 다시 성공으로 셀 수 있음 —
+  // verify-fix WARN-3) — 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록을 읽어 아직 울리면 카드를 다시 띄우게 한다.
   const actWithRetry = async (fn: (ids: string[]) => Promise<number>, ids: string[]) => {
     const first = await fn(ids);
     if (!alarmKitActionIncomplete(ids.length, first)) return first;
     await new Promise(res => setTimeout(res, 400));
-    const second = await fn(ids).catch(() => 0);
-    return Math.min(ids.length, first + second);
+    await fn(ids).catch(() => 0);
+    return first;
   };
 
   // AlarmKit 울림 화면 [끄기] — 울리는 것 전부 멈춘다(겹쳐 울린 한 번+요일도 한 번에). 요일 반복은 시스템이 다음 회차로 넘기고,

@@ -69,7 +69,7 @@ export function SlideToStop({ onStop }: Props) {
       style={s.track}
       onLayout={onLayout}
       accessible
-      accessibilityRole="adjustable"
+      accessibilityRole="button" /* adjustable은 "위아래로 쓸어 조절"로 안내해 헷갈림 — 화면 읽기는 두 번 탭(activate)으로 끈다 */
       accessibilityLabel={label}
       accessibilityActions={[{ name: 'activate', label }]}
       onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'activate') onStop(); }}
