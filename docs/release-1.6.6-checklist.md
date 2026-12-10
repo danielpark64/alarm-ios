@@ -303,3 +303,10 @@ PASS 6 / WARN 1 / FAIL 0. 잘림 없음(SE 독·프, A32 독), 한국어 모양 
 - WARN-3 actWithRetry 두 번째 개수를 믿으면 안전망 건너뜀 가능 → 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록으로 확인하게 고침
 - [x] 12-10 사용자 실기기 "두 번 탭해도 안 꺼져"(화면 읽기) → 화면 읽기가 켜졌을 땐 닿기(두 번 탭)로 끔 + activate·터치 겹쳐도 한 번만(finish). 정적 ⑤ 레드→그린(130/0). 다시 빌드 후 사용자 재확인 필요
 - [x] 화면 읽기(VoiceOver·TalkBack) 두 번 탭 실기기 확인 → **사용자 결정(12-10 채팅) "확인 없이 간다"** — 코드(8bee73b)·정적 ⑤로만 보장, 기기 미확인
+
+## 1.6.6 다시 빌드 (12-10, 8bee73b → iOS 37·vc31)
+- [x] iOS 37 TestFlight 업로드(`npm run testflight`, 정적 통과·1.6.6/37), 미니 Release 37 설치(CFBundleVersion 37 확인)
+- [x] Android vc31 — generated/assets·res/react 지우고 빌드, Hermes 번들에 `screenReaderChanged`·`actWithRetry`·`slideStopDone` 들어감, `~/Desktop/교대알람-1.6.6-vc31.aab`(vc30 지움), 32·노트 덮어 설치 versionCode=31(세이람 앞 화면 아님 확인)
+- [x] 32·노트 무음 스위트(VIBRATE ignore→allow 확인) 각 132/0, 대기 알람 0, 화면 꺼짐 시간 그대로(32 30000·노트 600000, 시험 전과 같음)
+- [x] 미니 37 회귀: 테스트 알람 울림 → 앱 열기 → 손잡이·트랙 짧게 닿기 = 안 꺼짐 → 끝까지 밀기 = 꺼짐('한 번' 알람 꺼짐), clearTestAlarms 뒤 pending·AlarmKit 0 [직접, `~/Desktop/스크린샷/168-ios37-1-울림.png`·`-2-닿기안꺼짐`·`-3-밀어서꺼짐`]
+- [ ] 화면 읽기(VoiceOver/TalkBack) 켜고 '밀어서 끄기' 두 번 탭으로 꺼지는지 — 사람 확인 필요(TestFlight 37 또는 32 vc31)
