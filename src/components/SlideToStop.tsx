@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { View, Animated, PanResponder, StyleSheet, LayoutChangeEvent } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Animated, PanResponder, StyleSheet, LayoutChangeEvent, AccessibilityInfo } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { Text } from './common/AppText';
 import { slideStopDone, slideStopProgress, slideStopLabel } from '../utils/ringCard';
@@ -22,8 +22,30 @@ export function SlideToStop({ onStop }: Props) {
   const travelRef = useRef(0);
   const doneRef = useRef(false);
   const [travel, setTravel] = useState(0);
+  // 12-10 사용자 "두 번 탭해도 안 꺼져" — 화면 읽기(VoiceOver·TalkBack)는 밀기를 못 하고, 두 번 탭이 activate 대신
+  // 가운데 터치로 오기도 한다. 화면 읽기가 켜졌을 땐 닿기만으로 끈다(이때 한 번 닿기는 초점만 옮겨 잘못 꺼질 일이 없다).
+  const srRef = useRef(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(v => { srRef.current = v; }).catch(() => {});
+    const sub = AccessibilityInfo.addEventListener('screenReaderChanged', v => { srRef.current = v; });
+    return () => sub.remove();
+  }, []);
 
   const back = () => Animated.spring(x, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
+
+  // 끄기 한 곳 — 밀기·화면 읽기 터치·activate 동작이 겹쳐 와도 한 번만(doneRef)
+  const finish = () => {
+    if (doneRef.current) return;
+    doneRef.current = true;
+    Animated.timing(x, { toValue: travelRef.current, duration: 90, useNativeDriver: true }).start(() => {
+      onStop();
+      // 끄기가 실패해 카드가 다시 뜨면(W-a) 처음 자리에서 다시 밀 수 있게
+      doneRef.current = false;
+      x.setValue(0);
+    });
+  };
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
 
   const pan = useRef(PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -38,14 +60,8 @@ export function SlideToStop({ onStop }: Props) {
     },
     onPanResponderRelease: (_e, g) => {
       if (doneRef.current) return;
-      if (slideStopDone(g.dx, g.dy, travelRef.current)) {
-        doneRef.current = true;
-        Animated.timing(x, { toValue: travelRef.current, duration: 90, useNativeDriver: true }).start(() => {
-          onStop();
-          // 끄기가 실패해 카드가 다시 뜨면(W-a) 처음 자리에서 다시 밀 수 있게
-          doneRef.current = false;
-          x.setValue(0);
-        });
+      if (srRef.current || slideStopDone(g.dx, g.dy, travelRef.current)) {
+        finishRef.current();
       } else {
         back();
       }
@@ -72,7 +88,7 @@ export function SlideToStop({ onStop }: Props) {
       accessibilityRole="button" /* adjustable은 "위아래로 쓸어 조절"로 안내해 헷갈림 — 화면 읽기는 두 번 탭(activate)으로 끈다 */
       accessibilityLabel={label}
       accessibilityActions={[{ name: 'activate', label }]}
-      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'activate') onStop(); }}
+      onAccessibilityAction={e => { if (e.nativeEvent.actionName === 'activate') finish(); }}
       {...pan.panHandlers}
     >
       <Animated.View pointerEvents="none" style={[s.labelWrap, { opacity: labelOpacity }]}>

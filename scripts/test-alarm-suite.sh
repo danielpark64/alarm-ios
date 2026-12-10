@@ -1431,6 +1431,11 @@ grep -q "slideStopDone(" "$_SS" 2>/dev/null || _SL="$_SL 판정이ringCard아님
 grep -q "onPanResponderTerminationRequest: () => false" "$_SS" 2>/dev/null || _SL="$_SL 스크롤이밀기를뺏음"
 grep -qE "onPress|onLongPress" "$_SS" 2>/dev/null && _SL="$_SL 밀기부품에누르기"
 grep -q '"밀어서 끄기"' "$ROOT/src/i18n/keys.json" || _SL="$_SL 문구키없음"
+# 12-10 사용자 "두 번 탭해도 안 꺼져" — 화면 읽기(VoiceOver·TalkBack)에선 밀기를 못 한다. 화면 읽기가 켜졌을 때만 닿기(두 번 탭이 보내는 터치)로 끈다
+#  (화면 읽기 중엔 한 번 닿기는 초점만 옮기므로 잘못 꺼질 일이 없다). activate 동작과 터치가 둘 다 와도 한 번만 끈다(doneRef).
+grep -q "isScreenReaderEnabled" "$_SS" && grep -q "screenReaderChanged" "$_SS" || _SL="$_SL 화면읽기감지없음"
+grep -qE "srRef.current \|\| slideStopDone\(" "$_SS" || _SL="$_SL 화면읽기터치로못끔"
+awk '/onAccessibilityAction=/' "$_SS" | grep -q "finish()" || _SL="$_SL 접근성끄기이중방지없음"
 [ -z "$_SL" ] && ok "" || fail "⑤ 밀어서 끄기 —$_SL"
 
 if $STATIC_ONLY; then

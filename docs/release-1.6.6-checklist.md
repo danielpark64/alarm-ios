@@ -301,3 +301,4 @@ PASS 6 / WARN 1 / FAIL 0. 잘림 없음(SE 독·프, A32 독), 한국어 모양 
 - [x] 32 원상복구: TalkBack 끔(enabled_accessibility_services null·accessibility_enabled 0 — 시험 전 값과 같음), VIBRATE allow, 대기 알람 0, 테스트 알람 지움. ⚠ 시험 중 screen_off_timeout을 600000으로 바꿨는데 원래 값을 기록하지 못해 30000(삼성 기본)으로 둠 — 원래 다르면 사용자가 바꿔야 함
 
 - WARN-3 actWithRetry 두 번째 개수를 믿으면 안전망 건너뜀 가능 → 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록으로 확인하게 고침
+- [x] 12-10 사용자 실기기 "두 번 탭해도 안 꺼져"(화면 읽기) → 화면 읽기가 켜졌을 땐 닿기(두 번 탭)로 끔 + activate·터치 겹쳐도 한 번만(finish). 정적 ⑤ 레드→그린(130/0). 다시 빌드 후 사용자 재확인 필요
