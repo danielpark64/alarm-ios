@@ -461,7 +461,8 @@
  {
   "key": "{time} 알람",
   "files": [
-   "src/utils/notifications/core.ts"
+   "src/utils/notifications/core.ts",
+   "src/utils/repGuard.ts"
   ]
  },
  {
@@ -907,7 +908,6 @@
  {
   "key": "끄기",
   "files": [
-   "src/components/AlarmRinging.tsx",
    "src/utils/widgetSync.ts"
   ]
  },
@@ -1320,6 +1320,12 @@
   "key": "믿을 수 있는 알람",
   "files": [
    "src/content/help.ko.ts"
+  ]
+ },
+ {
+  "key": "밀어서 끄기",
+  "files": [
+   "src/utils/ringCard.ts"
   ]
  },
  {

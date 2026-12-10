@@ -1409,6 +1409,21 @@ grep -qE "^    check\(\);" "$_UAN" && _W3="$_W3 첫check에catch없음"
 grep -q "AppState.addEventListener" "$ROOT/src/hooks/useRingCardGate.ts" && grep -q "tries = 0" "$ROOT/src/hooks/useRingCardGate.ts" || _W3="$_W3 카드재시도복귀초기화없음"
 [ -z "$_W3" ] && ok "" || fail "④ AlarmKit WARN 3 —$_W3"
 
+# ⑤ 12-10 사용자 "잠긴 상태에서 화면 아무 데나 건드리니 꺼져 — 밀어야 끄게" — 앱 안 울림 카드의 [끄기]는 밀어서만.
+#    잠금 화면 시스템 알림을 누르면(Face ID로 바로 풀림) 앱이 열리고 울림 카드가 뜬다 — 그 위로 이어진 손가락이 누르기 한 번짜리 [끄기]를 쳐서 꺼졌다.
+#    카드의 끄기는 SlideToStop(끝까지 80% 밀기, ringCard.slideStopDone 판정)만 — onPress로 끄는 단추를 다시 만들지 말 것.
+#    (잠금 화면 시스템 화면 자체는 iOS 26.1+가 '밀어서 끔'을 그린다 — 앱이 고를 수 없음, AlarmKit stopButton은 26.1부터 쓰이지 않음)
+printf "  ⑤ 울림 카드 [끄기]는 밀어서만(누르기로 안 꺼짐) ... "
+_SL=""; _AR="$ROOT/src/components/AlarmRinging.tsx"; _SS="$ROOT/src/components/SlideToStop.tsx"
+grep -qE "onPress=\{stop\}" "$_AR" && _SL="$_SL 카드에누르기끄기남음"
+grep -q "<SlideToStop" "$_AR" || _SL="$_SL 카드에밀기없음"
+[ -f "$_SS" ] || _SL="$_SL SlideToStop없음"
+grep -q "slideStopDone(" "$_SS" 2>/dev/null || _SL="$_SL 판정이ringCard아님"
+grep -q "onPanResponderTerminationRequest: () => false" "$_SS" 2>/dev/null || _SL="$_SL 스크롤이밀기를뺏음"
+grep -qE "onPress|onLongPress" "$_SS" 2>/dev/null && _SL="$_SL 밀기부품에누르기"
+grep -q '"밀어서 끄기"' "$ROOT/src/i18n/keys.json" || _SL="$_SL 문구키없음"
+[ -z "$_SL" ] && ok "" || fail "⑤ 밀어서 끄기 —$_SL"
+
 if $STATIC_ONLY; then
   echo ""
   echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"

@@ -5,6 +5,7 @@ import * as Notifications from 'expo-notifications';
 import { notifSoundFor } from '../constants';
 import { ringTitle, ringDateLabel, ringWorkDate, snoozeLabel } from '../utils/ringCard';
 import { useT } from '../i18n';
+import { SlideToStop } from './SlideToStop';
 
 interface Props {
   visible: boolean;
@@ -105,10 +106,9 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
             </View>
             <Text style={s.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5}>{name}</Text>
             {!!date && <Text style={s.date} numberOfLines={2}>{date}</Text>}
-            <View style={s.offRing}>
-              <TouchableOpacity style={s.off} onPress={stop} activeOpacity={0.8} accessibilityRole="button">
-                <Text style={s.offT} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>{t('끄기')}</Text>
-              </TouchableOpacity>
+            {/* 1.6.6(12-10) [끄기]는 밀어서만 — 누르기 한 번으로는 안 꺼진다(SlideToStop 주석, 정적 체크 ⑤) */}
+            <View style={s.slide}>
+              <SlideToStop onStop={stop} />
             </View>
             <TouchableOpacity style={s.snz} onPress={snooze} activeOpacity={0.7} accessibilityRole="button">
               <Text style={s.snzT} numberOfLines={1}>{snoozeLabel()}</Text>
@@ -135,9 +135,7 @@ const s = StyleSheet.create({
   appName: { fontSize: 13, color: '#b3abff' },
   name:    { fontSize: 28, fontWeight: '800', color: '#fff', textAlign: 'center', marginTop: 14, marginBottom: 4 },
   date:    { fontSize: 14, color: '#aaa6d6', textAlign: 'center' },
-  offRing: { marginTop: 26, width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(124,108,246,0.2)', alignItems: 'center', justifyContent: 'center' },
-  off:     { width: 68, height: 68, borderRadius: 34, backgroundColor: '#7c6cf6', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, elevation: 8, shadowColor: '#7c6cf6' },
-  offT:    { fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' },
+  slide:   { marginTop: 26, alignSelf: 'stretch' },
   snz:     { marginTop: 16, borderWidth: 1, borderColor: '#3a3480', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   snzT:    { fontSize: 12, color: '#cfcaff' },
 });

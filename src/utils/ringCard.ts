@@ -41,3 +41,25 @@ export function ringDateLabel(ds: string): string {
 export function snoozeLabel(): string {
   return t('{n}분 후 다시', { n: SNOOZE_MIN });
 }
+
+// ── 1.6.6(12-10) 밀어서 끄기 — 사용자 "잠긴 상태에서 화면 아무 데나 건드리니 꺼져, 밀어야 끄게" ──
+// 울림 카드의 [끄기]는 누르기 한 번이 아니라 손잡이를 끝까지 밀어야 끈다(iOS 26.1+ 시계 앱 '밀어서 끔'과 같은 뜻).
+// 판정은 여기 한 곳 — SlideToStop.tsx가 쓰고 scripts/logic-tests/ring-card.test.js가 확인한다.
+export const SLIDE_STOP_RATIO = 0.8;
+
+/** 밀린 정도(0~1). travel = 손잡이가 움직일 수 있는 길이(px). */
+export function slideStopProgress(dx: number, travel: number): number {
+  if (!(travel > 0)) return 0;
+  return Math.max(0, Math.min(1, dx / travel));
+}
+
+/** 손을 뗐을 때 끌지 — 오른쪽으로 80% 이상, 그리고 세로로 쓴 것(|dy| > dx)이 아니어야 한다. 폭을 못 쟀으면(0) 끄지 않는다. */
+export function slideStopDone(dx: number, dy: number, travel: number): boolean {
+  if (!(travel > 0) || dx <= 0) return false;
+  if (Math.abs(dy) > dx) return false;
+  return slideStopProgress(dx, travel) >= SLIDE_STOP_RATIO;
+}
+
+export function slideStopLabel(): string {
+  return t('밀어서 끄기');
+}
