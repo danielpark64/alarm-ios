@@ -291,5 +291,13 @@ PASS 6 / WARN 1 / FAIL 0. 잘림 없음(SE 독·프, A32 독), 한국어 모양 
 ## verify-fix a7c4f57..c1fd730 (12-10) — FAIL 0, WARN 3
 - [x] 정적 130/0·logic 844/0·tsc 기존 1건
 - WARN-1 밀어서 끄기 accessibilityRole="adjustable"이 "위아래로 쓸어 조절"로 안내 → `button`으로 고침(두 번 탭 activate로 끔)
-- WARN-2 VoiceOver(미니)·TalkBack(32) 두 번 탭으로 꺼지는지 실기기 확인 → 빌드 36/vc30에서
+- WARN-2 VoiceOver(미니)·TalkBack(32) 두 번 탭으로 꺼지는지 → 빌드 36/vc30에서 **미확인(자동 조작 불가)**: 32 TalkBack을 켜 보니 adb 주입 입력(input tap·swipe·keycombination)은 TalkBack을 거치지 않고, /dev/input sendevent는 권한 거부 → 초점 이동·두 번 탭을 흉내 못 냄. 확인한 것은 접근성 트리뿐 — 울림 카드 '밀어서 끄기'가 `android.widget.Button`·clickable·focusable·content-desc "밀어서 끄기"로 잡히고(TalkBack 두 번 탭 = ACTION_CLICK → `activate` → onStop 경로), TalkBack이 카드 제목에 자동 초점(`~/Desktop/스크린샷/167-tb-*.png`). 미니 VoiceOver는 설정 자동 조작 수단이 없어 건너뜀. **사람이 한 번 확인 필요**(32 또는 폰: TalkBack/VoiceOver 켜고 '밀어서 끄기' 두 번 탭)
+
+## 1.6.6 다시 빌드 (12-10, 7d2940c → iOS 36·vc30)
+- [x] iOS 36 TestFlight 업로드(`npm run testflight`, 1.6.6/36), 미니 Release 36 설치
+- [x] Android vc30 — generated/assets·res/react 지우고 빌드, Hermes 번들에 `actWithRetry`·`alarmKitActionIncomplete` 들어감·`adjustable` 없음 확인, `~/Desktop/교대알람-1.6.6-vc30.aab`(vc29 지움), 32·노트 덮어 설치 versionCode=30
+- [x] tsc 기존 1건(ReactotronConfig)·logic 844/0·정적 130/0, 32·노트 무음 스위트(VIBRATE ignore→allow 확인) 각 132/0
+- [x] 미니 36 회귀: 테스트 알람 울림 → 앱 열기 → 카드 끝까지 밀기 = 꺼짐('한 번' 알람 꺼짐), clearTestAlarms 뒤 pending·AlarmKit 0 [직접, `~/Desktop/스크린샷/167-ios36-1-울림.png`·`-2-밀어서꺼짐`]
+- [x] 32 원상복구: TalkBack 끔(enabled_accessibility_services null·accessibility_enabled 0 — 시험 전 값과 같음), VIBRATE allow, 대기 알람 0, 테스트 알람 지움. ⚠ 시험 중 screen_off_timeout을 600000으로 바꿨는데 원래 값을 기록하지 못해 30000(삼성 기본)으로 둠 — 원래 다르면 사용자가 바꿔야 함
+
 - WARN-3 actWithRetry 두 번째 개수를 믿으면 안전망 건너뜀 가능 → 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록으로 확인하게 고침
