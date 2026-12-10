@@ -434,6 +434,16 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     await akRecheckRef.current().catch(() => {});
   };
 
+  // 12-10 사용자 결정 "이번 판에 고침": 끄기·미루기가 AlarmKit에서 일부라도 실패하면 바로 안전망('한 번' 꺼짐·재예약, 카드 다시 확인)으로
+  // 떨어지지 말고 잠깐 뒤 한 번만 더 시도한다(무한 반복 없음). 두 번째 호출에선 처음 성공한 예약이 실패로 셀 수 있어 합을 요청 수로 자른다.
+  const actWithRetry = async (fn: (ids: string[]) => Promise<number>, ids: string[]) => {
+    const first = await fn(ids);
+    if (!alarmKitActionIncomplete(ids.length, first)) return first;
+    await new Promise(res => setTimeout(res, 400));
+    const second = await fn(ids).catch(() => 0);
+    return Math.min(ids.length, first + second);
+  };
+
   // AlarmKit 울림 화면 [끄기] — 울리는 것 전부 멈춘다(겹쳐 울린 한 번+요일도 한 번에). 요일 반복은 시스템이 다음 회차로 넘기고,
   // '한 번' 알람은 여기서 바로 끈다(398800d와 같은 결과 — 시작·복귀 때 firedOnceAlarmIds도 같은 판정). 보조 알림(Expo)은 AlarmKit 알람에 없다.
   // 끈 뒤 재예약 한 번 — 울리는 동안 건너뛴 요일 예약의 바뀐 설정을 반영(isAlarmKitBusy 주석).
@@ -441,7 +451,7 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     const ids = r.akIds ?? [];
     akHandledRef.current = { ids: new Set(ids), at: Date.now() };
     setRinging(null);
-    const done = await stopAlarmKitAlerting(ids);
+    const done = await actWithRetry(stopAlarmKitAlerting, ids);
     await recheckIfIncomplete(ids.length, done);
     lastRescheduleKeyRef.current = null;
     consumeAlarmKitDeferred(); // 여기서 바로 재예약하므로 이벤트 쪽(W-b)이 한 번 더 돌지 않게
@@ -454,7 +464,7 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     const ids = r.akIds ?? [];
     akHandledRef.current = { ids: new Set(ids), at: Date.now() };
     setRinging(null);
-    const done = await snoozeAlarmKitAlerting(ids);
+    const done = await actWithRetry(snoozeAlarmKitAlerting, ids);
     await recheckIfIncomplete(ids.length, done);
     lastRescheduleKeyRef.current = null;
   };

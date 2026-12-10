@@ -1354,7 +1354,7 @@ grep -q 'AsyncFunction("snoozeAlerting")' "$_AKS" && grep -q "AlarmManager.share
 grep -q 'Events("onAlarmsUpdated")' "$_AKS" && grep -q "alarmUpdates" "$_AKS" || _RG="$_RG 앞에있을때울림시작모름"
 grep -vE '^\s*//' "$_AKF" | grep -E "native[!?]?\.(stopAlerting|snoozeAlerting)\(" | grep -vq "serial(" && _RG="$_RG 직렬큐안거침"
 grep -q "alarmKitAlerting(" "$_UAN" && grep -q "source: 'alarmkit'" "$_UAN" || _RG="$_RG 울림화면안띄움"
-grep -q "stopAlarmKitAlerting(" "$_UAN" && grep -q "snoozeAlarmKitAlerting(" "$_UAN" || _RG="$_RG 버튼이AlarmKit안부름"
+grep -qE "stopAlarmKitAlerting[(,]" "$_UAN" && grep -qE "snoozeAlarmKitAlerting[(,]" "$_UAN" || _RG="$_RG 버튼이AlarmKit안부름"
 grep -q "ringing?.source === 'alarmkit'" "$ROOT/app/index.tsx" || _RG="$_RG iOS에서AlarmRinging안그림"
 grep -q "source === 'expo'" "$ROOT/src/components/AlarmRinging.tsx" || _RG="$_RG 울림화면이스스로재알림"
 [ -z "$_RG" ] && ok "" || fail "② AlarmKit 앱 안 울림 화면 —$_RG"
@@ -1394,7 +1394,7 @@ for _fn in stopAlerting snoozeAlerting; do
 done
 for _fn in stopAlarmKitRing snoozeAlarmKitRing; do
   _blk=$(awk "/const $_fn = async/,/^  };/" "$_UAN")
-  echo "$_blk" | grep -qE "const done = await (stop|snooze)AlarmKitAlerting\(" || _W3="$_W3 ${_fn}개수안받음"
+  echo "$_blk" | grep -qE "const done = await (actWithRetry\()?(stop|snooze)AlarmKitAlerting[(,]" || _W3="$_W3 ${_fn}개수안받음"
   echo "$_blk" | grep -q "recheckIfIncomplete(ids.length, done)" || _W3="$_W3 ${_fn}다시확인없음"
 done
 _blk=$(awk '/const recheckIfIncomplete = async/,/^  };/' "$_UAN")
@@ -1408,6 +1408,15 @@ rm -f /tmp/.w3b.$$
 grep -qE "^    check\(\);" "$_UAN" && _W3="$_W3 첫check에catch없음"
 grep -q "AppState.addEventListener" "$ROOT/src/hooks/useRingCardGate.ts" && grep -q "tries = 0" "$ROOT/src/hooks/useRingCardGate.ts" || _W3="$_W3 카드재시도복귀초기화없음"
 [ -z "$_W3" ] && ok "" || fail "④ AlarmKit WARN 3 —$_W3"
+# 12-10 사용자 결정 "이번 판에 고침": 카드 [끄기]·[5분 후 다시]가 AlarmKit에서 실패하면 바로 안전망으로 떨어지지 말고 한 번 더 시도한다.
+printf "  ⑤ AlarmKit 끄기·미루기 실패 시 한 번 더 시도 ... "
+_W4=""
+_blk=$(awk '/const actWithRetry = async/,/^  };/' "$_UAN")
+echo "$_blk" | grep -q "alarmKitActionIncomplete(" || _W4="$_W4 재시도판정없음"
+for _fn in stopAlarmKitRing snoozeAlarmKitRing; do
+  awk "/const $_fn = async/,/^  };/" "$_UAN" | grep -qE "const done = await actWithRetry\((stop|snooze)AlarmKitAlerting, ids\)" || _W4="$_W4 ${_fn}재시도없음"
+done
+[ -z "$_W4" ] && ok "" || fail "⑤ AlarmKit 재시도 —$_W4"
 
 # ⑤ 12-10 사용자 "잠긴 상태에서 화면 아무 데나 건드리니 꺼져 — 밀어야 끄게" — 앱 안 울림 카드의 [끄기]는 밀어서만.
 #    잠금 화면 시스템 알림을 누르면(Face ID로 바로 풀림) 앱이 열리고 울림 카드가 뜬다 — 그 위로 이어진 손가락이 누르기 한 번짜리 [끄기]를 쳐서 꺼졌다.
