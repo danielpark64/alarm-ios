@@ -4,6 +4,7 @@
 **사용자에게 보이는 모든 글은 한국어로 쓴다**(전역 규칙).
 
 ## 지금 상태 한 줄
+- **12-12 1.6.6 양쪽 올림(사용자 '둘다 올려', 관리 판정 아홉 번째 통과):** feature/lock-dismiss → main 합침 `fbd4e56`(c289b1d와 앱 코드 차이 0). iOS 1.6.6(37) 심사 제출 WAITING_FOR_REVIEW(제출 d88a88f5) — 버전 만들고 빌드 37 붙이고 새 기능만 15개 로캘 '작은 버그를 수정했어요'(설명·키워드·이름·스크린샷은 1.6.5 그대로). Play 1.6.6 vc31 프로덕션 API 업로드·검토 전송(커밋 14053566582756132977, 출시 노트 9개 언어 `store-assets/listings/release-1.6.6.md`). **둘 다 검토 중 — 재제출 금지.** 이번에 안 올린 것(사용자 결정 필요): 스토어 설명 변경 A(`store-assets/asc/1.6.6/`·`store-assets/aso/play-listing-1.6.6.json`)·03장 8개 언어 final8 — 체크리스트는 '승인분', 이 파일 12-09는 '승인 대기'로 엇갈림. Play '광고 포함' 선언 콘솔 확인도 남음.
 - **12-12 아이폰 8 Plus(iOS 16) 1.6.6(37) 무음 알람 시험 OK:** Release 37 덮어 설치(CFBundleVersion 37), 울림 배너·30초 보조 알림 → 배너 탭으로 끔 → 2분간 다시 안 울림, clearTestAlarms 뒤 대기 0. iOS 16은 앱 안 울림 카드가 없는 설계(AlarmKit 없음)라 밀어서 끄기는 해당 없음. 자세히는 `docs/release-1.6.6-checklist.md` 끝.
 - **12-10 1.6.6 다시 빌드(8bee73b, 화면 읽기 두 번 탭 끄기 포함):** iOS 37(TestFlight 업로드·미니 Release 설치, 밀어서 끄기·짧게 닿기 안 꺼짐 회귀 OK)·vc31(`~/Desktop/교대알람-1.6.6-vc31.aab`, vc30 지움, 번들 `screenReaderChanged` 확인, 32·노트 설치·무음 스위트 132/0). VoiceOver/TalkBack 두 번 탭 실제 확인은 사람 몫(체크리스트).
 - **12-10 1.6.6 다시 빌드(7d2940c):** iOS 36(TestFlight 업로드·미니 설치, 밀어서 끄기 회귀 OK)·vc30(`~/Desktop/교대알람-1.6.6-vc30.aab`, vc29 지움, 32·노트 설치·스위트 132/0). WARN-2 TalkBack/VoiceOver 두 번 탭은 adb로 흉내 불가 → 미확인, 사람 확인 필요(체크리스트).
