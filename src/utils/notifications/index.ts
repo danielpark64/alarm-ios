@@ -2,23 +2,31 @@ import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Alarm, SNOOZE_ENABLED, DayOverrides, IOS_REP_COUNT_NEAREST, IOS_REP_COUNT_OTHERS, ANDROID_REP_COUNT } from '../../constants';
 import { getNextFireDate } from '../index';
-import { cancelNativeAlarms, syncActiveNativeAlarms, getPendingSnooze } from './android';
-import { snoozeStillDue, iosSnoozeStillDue, iosSnoozeExpired, alarmKitKeepIds } from '../snoozeCheck';
+import { cancelNativeAlarms, syncActiveNativeAlarms, getPendingSnooze, isNativeRingingInUse } from './android';
+import { snoozeStillDue, iosSnoozeStillDue, iosSnoozeExpired, alarmKitKeepIds, alarmKitSurvivorIds } from '../snoozeCheck';
 import { scheduleAlarmTriggers, scheduleGroupReps, schedulePatternAlarmReps, cancelRepSeries } from './core';
 import { cancelSnooze, cancelAllExceptSnooze, loadIosSnoozes, IOS_SNOOZE_RING_MS } from './snooze';
 import { nextGen, isStaleGen } from './rescheduleGen';
 import { usesAlarmKit } from '../alarmkitRoute';
-import { groupKeyFromBody, presentedToDismiss, DismissTarget, alarmCategoryActions } from '../alarmResponse';
-import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit } from './alarmkit';
+import { groupKeyOf } from '../repGuard';
+import { presentedToDismiss, DismissTarget, alarmCategoryActions, actionOpensApp, showRepNotification } from '../alarmResponse';
+import { isAlarmKitMode, refreshAlarmKitMode, cancelAlarmKitFor, cancelAllAlarmKit, listAlarmKit, setAlarmKitBusy } from './alarmkit';
 import { snoozeLabel } from '../ringCard';
 import { t } from '../../i18n/translate';
 
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true, shouldPlaySound: true,
-    shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true,
-    shouldShowInForeground: true,
-  }),
+  handleNotification: async (n) => {
+    // 고친버그 47(1.6.6): Android 네이티브가 울리는 중 폰을 쓰는 중이면 +1/+2분 보조 알림을 올리지 않는다 —
+    // 새 알림이 [알람 끄기] 줄을 밀어 그 순간 누른 자리가 본문이 됐다(showRepNotification 주석). 울림은 네이티브가 계속한다.
+    const d = n.request.content.data as any;
+    const isRepeat = !!d?.isRepeat;
+    const show = showRepNotification(Platform.OS, isRepeat, isRepeat ? await isNativeRingingInUse() : false);
+    return {
+      shouldShowAlert: show, shouldPlaySound: show,
+      shouldSetBadge: false, shouldShowBanner: show, shouldShowList: show,
+      shouldShowInForeground: show,
+    } as Notifications.NotificationBehavior;
+  },
 });
 
 export async function requestNotificationPermission(): Promise<boolean> {
@@ -51,11 +59,12 @@ export async function cancelAllNotifications() {
 // 보조 알림 전부 취소(REP_MAX까지) — 본체는 core.ts(예약 scheduleRepSeries와 짝). 쓰는 쪽은 예전처럼 여기서 가져간다.
 export { cancelRepSeries };
 
-// 네이티브 알람 울림(body="HH:MM 알람")에서 시간을 파싱해 expo 그룹 보조 알림 취소
-export async function cancelExpoGroupReps(body: string) {
-  const gkey = groupKeyFromBody(body);
-  if (!gkey) return;
-  await cancelRepSeries(`grp_${gkey}`);
+// 네이티브로 울린 알람을 끄거나 미룰 때 그 묶음의 Expo 보조 알림 취소 — 묶음 키는 울린 알람 id로 찾는다(repGuard.repGroupKeyForRing).
+// 예전엔 본문 맨 앞 HH:MM을 파싱했는데, 그래서 하루 근무 변경 날에도 본문을 원래 시각으로 둬야 했다(12-09 고침).
+// dueBy: 끈 시각 기준 이번 회차 칸만(repGuard.repCancelDueBy, 12-09 WARN-B) — 없으면 묶음 전부.
+export async function cancelExpoGroupReps(groupKey: string | null | undefined, dueBy?: number) {
+  if (!groupKey) return;
+  await cancelRepSeries(`grp_${groupKey}`, dueBy);
 }
 
 // 끈 알람의 표시된(알림 줄에 떠 있는) Expo 알림 지우기 — 1.6.2, 울림 화면에서 끈 지난 알람 알림이 알림 줄에 계속 쌓였다.
@@ -103,7 +112,7 @@ function groupRegular(active: Alarm[]) {
   const patternAlarms = active.filter(a => a.rm === 'pattern');
   const groups = new Map<string, Alarm[]>();
   for (const a of active.filter(x => x.rm !== 'pattern')) {
-    const key = `${a.hour}_${a.min}`;
+    const key = groupKeyOf(a);
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(a);
   }
@@ -142,7 +151,10 @@ export async function rescheduleAll(alarms: Alarm[], overrides: DayOverrides = {
   // 다시 울림(카운트다운) 중인데 일정이 바뀐 알람(이날 끄기·하루 근무 변경·시간 변경)은 남기지 않는다(1.6.4 — alarmKitKeepIds).
   const akEntries = await listAlarmKit();
   if (isStaleGen(gen)) return;
-  await cancelAllAlarmKit(alarmKitKeepIds(alarms, akEntries, overrides, Date.now()));
+  const akKeep = alarmKitKeepIds(alarms, akEntries, overrides, Date.now());
+  // 1.6.6(12-09): 이 정리 뒤에도 남는 예약(울리는 중·다시 울림 대기)은 아래 예약 갈래가 다시 걸지 않는다(core.ts isAlarmKitBusy)
+  setAlarmKitBusy(alarmKitSurvivorIds(akEntries, akKeep));
+  await cancelAllAlarmKit(akKeep);
   if (isStaleGen(gen)) return;
   const active = alarms.filter(a => a.active);
 
@@ -205,6 +217,7 @@ async function reconcileSnooze(alarms: Alarm[], overrides: DayOverrides, gen: nu
 // 단일 알람 재스케줄 (개별 변경 시 fallback용)
 export async function scheduleAlarm(alarm: Alarm, overrides: DayOverrides = {}) {
   if (!alarm.active) return;
+  setAlarmKitBusy([]); // 아래 cancelAlarmNotifications가 이 알람의 AlarmKit 예약을 다 지운다 — 지난 rescheduleAll의 남은 예약 표로 건너뛰지 않게
   await cancelAlarmNotifications(alarm.id);
   await scheduleAlarmTriggers(alarm, overrides, `grp_${alarm.hour}_${alarm.min}`);
   await scheduleGroupReps([alarm], overrides, undefined, Platform.OS === 'ios' ? IOS_REP_COUNT_OTHERS : ANDROID_REP_COUNT);
@@ -217,14 +230,15 @@ export async function scheduleAlarm(alarm: Alarm, overrides: DayOverrides = {}) 
 // 그대로 이 앱의 응답 리스너로 돌아온다. 즉 아래 버튼 목록 = 워치에서 사용자가 보게 될 버튼.
 export async function registerNotificationCategories() {
   // 버튼 구성은 alarmCategoryActions(순수 함수, logic-tests) 한 곳에서 — 순서·문구는 세이람과 같다: [알람 끄기, 5분 후 다시].
-  // - iOS(1.6.4): [5분 후 다시]를 켠다. iOS 26 미만·AlarmKit 거부·진동만 알람은 Expo 알림으로 울리므로, 응답 리스너가
+  // - iOS(1.6.4): [5분 후 다시]를 켠다. iOS 26 미만·AlarmKit 거부는 Expo 알림으로 울리므로(11-28부터 진동만 알람도 AlarmKit), 응답 리스너가
   //   5분 뒤 Expo 알림(+ 보조 알림)을 다시 건다(notifications/snooze.ts scheduleIosSnooze). iOS는 Doze가 없어 Expo 예약이 정확하다.
   // - Android: 알림·워치 스누즈는 계속 끈다. 그 경로는 Expo 예약만 걸고 네이티브 AlarmManager는 안 걸어서 Doze 구간에
   //   들어가면 스누즈가 안 울린다(워치에서 버튼이 크게 보여 누르기 쉬운데 가장 약한 경로). Android의 [5분 후 다시]는
   //   울림 카드·커버 화면의 네이티브 스누즈 한 길이다. SNOOZE_ENABLED(false)와 묶어 둔다.
   const titles: Record<'stop' | 'snooze', string> = { stop: t('알람 끄기'), snooze: snoozeLabel() };
   const actions = alarmCategoryActions(Platform.OS, SNOOZE_ENABLED).map(id => ({
-    identifier: id, buttonTitle: titles[id], options: { isDestructive: false, isAuthenticationRequired: false },
+    identifier: id, buttonTitle: titles[id],
+    options: { isDestructive: false, isAuthenticationRequired: false, opensAppToForeground: actionOpensApp(Platform.OS, id) },
   }));
 
   if (Platform.OS === 'ios') {

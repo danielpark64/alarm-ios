@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Modal, View, TouchableOpacity, TextInput, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { useColors } from '../../hooks/useTheme';
 import { useT } from '../../i18n';
@@ -44,6 +45,7 @@ export function ShareReceiveModal({ draft, onCancel, onAccept }: {
   //    그래서 잠깐 기다렸다 열고(앞 창이 닫히는 시간), onShow가 안 오면 닫았다 다시 연다 — 실제로 뜰 때까지.
   const [open, setOpen] = useState(false);
   const shownRef = useRef(false);
+  useCloseOnRinging(!!draft, onCancel); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — 받기는 취소(링크를 다시 열면 된다)
   useEffect(() => {
     shownRef.current = false;
     setOpen(false);
@@ -118,6 +120,7 @@ export function ShareNameModal({ visible, onDone, onCancel }: { visible: boolean
   const s = makeStyles(C);
   const [name, setName] = useState('');
   useEffect(() => { if (visible) setName(''); }, [visible]);
+  useCloseOnRinging(visible, onCancel); // 울리면 닫는다(1.6.6)
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>

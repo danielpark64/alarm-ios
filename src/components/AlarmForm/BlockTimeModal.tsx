@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Modal, View, TouchableOpacity } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 // 시간 휠(ScrollPicker)은 드래그 제스처가 필요한데, 배경을 감싸는 TouchableOpacity가
 // 안쪽까지 이중으로 겹치면(DateModal 패턴을 그대로 가져다 씀) 드래그가 씹히는 문제가 있었다.
 // 그래서 이 모달은 바깥 탭으로 닫는 기능을 포기하고 "확인" 버튼으로만 닫는다(순수 View로 감쌈).
@@ -35,6 +36,7 @@ export function BlockTimeModal({ visible, hour, min, title, onChange, onClose }:
   }, [visible, hour, min]);
 
   const confirm = () => { onChange(h, m); onClose(); };
+  useCloseOnRinging(visible, onClose); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — confirm이 아니라 onClose(고르던 시각은 저장 안 함)
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={confirm}>

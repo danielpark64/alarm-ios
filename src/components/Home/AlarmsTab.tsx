@@ -1,9 +1,10 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { Text } from '../common/AppText';
 import * as Haptics from 'expo-haptics';
 import { AlarmCard } from '../AlarmCard';
-import { PromoBanner } from './PromoBanner';
+import { PromoBanner } from '@susu/common';
+import { CoffeeTipScreen } from '../Support/CoffeeTipScreen';
 import { Alarm } from '../../constants';
 import { Palette } from '../../constants/colors';
 import { useColors } from '../../hooks/useTheme';
@@ -32,6 +33,8 @@ export function AlarmsTab({
   const homeStyles = makeHomeStyles(C);
   const s = makeStyles(C);
   const { t, lang } = useT();
+  // 배너 색은 교대알람 Palette에서 — 테마가 바뀔 때만 새로 만든다(배너 스타일이 이 값으로 다시 계산됨)
+  const promoColors = useMemo(() => ({ txt: C.txt, txt3: C.txt3, border2: C.border2, accent: C.accent, bg: C.bg }), [C]);
   return (
     <ScrollView style={homeStyles.scroll} contentContainerStyle={homeStyles.scrollC} showsVerticalScrollIndicator={false}>
       {selectMode && (
@@ -66,8 +69,14 @@ export function AlarmsTab({
           repLimited={repLimitedIds.has(al.id)}
         />
       ))}
-      {/* 유튜브 채널·계좌 후원은 한국 사용자 대상 — 한국어일 때만 */}
-      {lang === 'ko' && <PromoBanner />}
+      {/* 홍보 배너는 공용 묶음(@susu/common) — 9개 언어 전부, 슬라이드는 묶음이 정한다(후원은 한국어+Android만, 본부/규칙/홍보-배너.md) */}
+      <PromoBanner
+        appId="alarmapp"
+        lang={lang}
+        colors={promoColors}
+        TextComponent={Text}
+        renderSupportScreen={onClose => <CoffeeTipScreen onClose={onClose} />}
+      />
     </ScrollView>
   );
 }

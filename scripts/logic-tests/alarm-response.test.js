@@ -19,10 +19,7 @@ module.exports = (U, M) => {
   check('iOS 닫기(customDismissAction) → 끔', R.responseAction('ios', DISMISS, false, DEF) === 'stop');
   check('iOS 알람 끄기(워치) → 끔', R.responseAction('ios', 'stop', false, DEF) === 'stop');
 
-  // ── 네이티브 본문 "HH:MM 알람" → 묶음 키 ──
-  check('본문에서 묶음 키', R.groupKeyFromBody('07:05 알람') === '7_5');
-  check('본문에서 묶음 키(영어)', R.groupKeyFromBody('07:05 alarm') === '7_5');
-  check('시각 없는 본문 → null', R.groupKeyFromBody('알람') === null);
+  // (본문 "HH:MM 알람" → 묶음 키 groupKeyFromBody는 12-09에 없앴다 — 묶음 키는 울린 알람 id로, ring-body.test.js)
 
   // ── ② 지울 표시된 알림 고르기 ──
   const P = [
@@ -40,4 +37,14 @@ module.exports = (U, M) => {
   check('묶음 보조 알림은 alarmIds로도', ids({ alarmIds: [5] }) === 'grp_7_5_rep1', ids({ alarmIds: [5] }));
   check('다른 알람은 안 지움', !R.presentedToDismiss(P, { alarmIds: [3], groupKey: '7_5' }).includes('alarm_9_wd1'));
   check('대상 없으면 아무것도 안 지움', R.presentedToDismiss(P, {}).length === 0);
+  // ── ③ 고친버그 47(1.6.6, 세이람 1.2.7) — Android 보조 알림(+1/+2분)을 알림 줄에 올릴지 ──
+  // 울리는 중 폰을 쓰는 중(화면 켜짐·잠금 풀림)에 새 보조 알림이 올라오면 [알람 끄기] 줄을 밀어, 그 순간 누른 손가락 밑이 본문이 됐다.
+  const S = R.showRepNotification;
+  check('showRepNotification 함수가 있다', typeof S === 'function');
+  if (typeof S === 'function') {
+    check('Android 보조 + 울리는 중·폰 사용 중 → 안 올림', S('android', true, true) === false);
+    check('Android 보조 + 화면 꺼짐·잠금(사용 중 아님) → 올림(워치 다시 알림)', S('android', true, false) === true);
+    check('Android 본 알림은 늘 올림', S('android', false, true) === true);
+    check('iOS 보조는 늘 올림(iOS는 보조 알림이 곧 울림)', S('ios', true, true) === true);
+  }
 };

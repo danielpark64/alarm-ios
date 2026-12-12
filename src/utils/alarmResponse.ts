@@ -35,11 +35,21 @@ export function alarmCategoryActions(os: string, snoozeEnabled: boolean): ('stop
   return os === 'ios' || snoozeEnabled ? ['stop', 'snooze'] : ['stop'];
 }
 
-/** 네이티브 알람 본문("HH:MM 알람" — 키가 {time}으로 시작)에서 같은 시각 묶음 키("7_5"). 없으면 null */
-export function groupKeyFromBody(body: string | undefined | null): string | null {
-  const m = (body ?? '').match(/^(\d{2}):(\d{2})/);
-  if (!m) return null;
-  return `${parseInt(m[1], 10)}_${parseInt(m[2], 10)}`;
+/** 알림 버튼을 누르면 앱을 앞으로 여는지(opensAppToForeground). 1.6.5 A안(총괄 11-27, 세이람과 같게):
+ *  iOS [알람 끄기]만 false — 앱을 열면 잠금 해제를 요구해, 잠금을 안 풀면 응답이 안 와 보조 알림이 계속 울렸다.
+ *  열지 않으면 백그라운드로 응답을 처리한다(못 받는 최악의 경우도 예전과 같음). [5분 후 다시]·Android는 그대로 연다. */
+export function actionOpensApp(os: string, id: 'stop' | 'snooze'): boolean {
+  return !(os === 'ios' && id === 'stop');
+}
+
+/**
+ * Expo 보조 알림(+1/+2분, data.isRepeat)을 알림 줄에 올릴지 — 고친버그 47(1.6.6, 세이람 1.2.7).
+ * Android에서 네이티브가 울리는 중이고 폰을 쓰는 중(화면 켜짐·잠금 풀림)이면 올리지 않는다: 새 알림이 맨 위에 끼어
+ * [알람 끄기] 줄을 밀어, 그 순간 누른 손가락 밑이 본문이 되어 울림 화면만 열리고 알람은 계속 울렸다.
+ * 화면 꺼짐·잠금이면 예전처럼 올린다(주머니 속 폰 — 워치가 다시 진동). iOS는 보조 알림이 곧 울림이라 늘 올린다.
+ */
+export function showRepNotification(os: string, isRepeat: boolean, nativeRingingInUse: boolean): boolean {
+  return !(os === 'android' && isRepeat && nativeRingingInUse);
 }
 
 export type PresentedLite = { identifier: string; data?: any };

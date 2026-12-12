@@ -41,4 +41,23 @@ module.exports = (U, M) => {
   setLang('en');
   check('영어 스누즈 문구에 5가 있고 한국어 없음', /5/.test(R.snoozeLabel()) && !/[가-힣]/.test(R.snoozeLabel()), R.snoozeLabel());
   setLang('ko');
+
+  // ── ④ 밀어서 끄기(1.6.6, 12-10 사용자 "잠긴 상태에서 화면 아무 데나 건드리니 꺼져 — 밀어야 끄게") ──
+  //  손잡이를 끝까지(80% 이상) 밀어야만 끈다. 누르기·짧게 밀기·세로로 쓸기·되돌아오기는 끄지 않는다.
+  check('slideStop 함수가 있다', typeof R.slideStopProgress === 'function' && typeof R.slideStopDone === 'function');
+  if (typeof R.slideStopDone === 'function') {
+    const T = 240;
+    check('누르기(0px)는 안 꺼짐', R.slideStopDone(0, 0, T) === false);
+    check('살짝 닿기(8px)는 안 꺼짐', R.slideStopDone(8, 3, T) === false);
+    check('반쯤 밀기(50%)는 안 꺼짐', R.slideStopDone(T * 0.5, 0, T) === false);
+    check('79%는 안 꺼짐', R.slideStopDone(T * 0.79, 0, T) === false);
+    check('80% 밀면 꺼짐', R.slideStopDone(T * 0.8, 0, T) === true);
+    check('끝까지 넘겨도 꺼짐', R.slideStopDone(T * 1.5, 0, T) === true);
+    check('왼쪽으로 밀면 안 꺼짐', R.slideStopDone(-T, 0, T) === false);
+    check('세로로 크게 쓸면(옆보다 위아래가 더 김) 안 꺼짐', R.slideStopDone(T * 0.9, T * 1.2, T) === false);
+    check('폭을 못 재면(0) 안 꺼짐', R.slideStopDone(500, 0, 0) === false);
+    check('진행도는 0~1로 자름', R.slideStopProgress(-50, T) === 0 && R.slideStopProgress(T * 2, T) === 1 && Math.abs(R.slideStopProgress(T / 2, T) - 0.5) < 1e-9);
+  }
+  check('"밀어서 끄기" 문구가 영어로 번역됨', (() => { setLang('en'); const v = R.slideStopLabel ? R.slideStopLabel() : ''; setLang('ko'); return !!v && !/[가-힣]/.test(v); })());
+  check('한국어 "밀어서 끄기"', R.slideStopLabel && R.slideStopLabel() === '밀어서 끄기');
 };

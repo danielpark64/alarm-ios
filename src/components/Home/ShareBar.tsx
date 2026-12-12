@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { View, TouchableOpacity, Modal, TextInput, StyleSheet, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { useColors } from '../../hooks/useTheme';
 import { useT } from '../../i18n';
@@ -27,6 +28,8 @@ export function ShareBar({ win, onWin, people, onEdit, onRemove }: {
   const [name, setName] = useState('');
   const [color, setColor] = useState('');
   const openEdit = (p: SharedPersonView) => { setEditing(p); setName(p.name); setColor(p.color); };
+  // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts)
+  useCloseOnRinging(editing != null, () => setEditing(null));
   // 링크가 오면 편집 창을 먼저 닫는다 — 떠 있으면 iOS가 받기 팝업을 못 띄운다(정적 체크 ⑥).
   // 단 [지우기] 확인 Alert가 떠 있으면 Alert는 코드로 못 닫으니(창만 닫으면 Alert가 받기 팝업 위에 홀로 남는다)
   // 답을 고른 뒤에 닫는다. 받기 팝업은 그동안 뜰 때까지 다시 시도한다(ShareReceiveModal).
@@ -140,6 +143,7 @@ export function ShareDaySheet({ date, rows, onClose, onToggle }: {
   const { t } = useT();
   const s = makeStyles(C);
   const d = date ? new Date(date) : null;
+  useCloseOnRinging(date != null, onClose); // 울리면 닫는다(1.6.6)
   return (
     <Modal visible={date != null} transparent animationType="slide" onRequestClose={onClose}>
       <TouchableOpacity style={s.sheetBack} activeOpacity={1} onPress={onClose}>

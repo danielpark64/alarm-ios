@@ -11,7 +11,7 @@ import * as Linking from 'expo-linking';
 import { useT, LANGS, type LanguageSetting } from '../src/i18n';
 import { syncWidget } from '../src/utils/widgetSync';
 import { rescheduleAll, registerNotificationCategories } from '../src/utils/notifications';
-import { alarmKitEnv, isAlarmKitMode, listAlarmKit, scheduleAlarmKitTest } from '../src/utils/notifications/alarmkit';
+import { alarmKitEnv, alarmKitFailures, isAlarmKitMode, listAlarmKit, scheduleAlarmKitTest } from '../src/utils/notifications/alarmkit';
 import { getPendingSnooze } from '../src/utils/notifications/android';
 import { cancelSnooze } from '../src/utils/notifications/snooze';
 import * as Notifications from 'expo-notifications';
@@ -37,6 +37,7 @@ import { HelpScreen } from '../src/components/Help/HelpScreen';
 import { BottomNav, HomeTab } from '../src/components/Home/BottomNav';
 import { AlarmForm, AlarmFormHandle } from '../src/components/AlarmForm';
 import { AlarmRinging } from '../src/components/AlarmRinging';
+import { useRingCardGate } from '../src/hooks/useRingCardGate';
 import { CycleAlarmTutorial, SpotlightRect } from '../src/components/Tutorial/CycleAlarmTutorial';
 import { RotationTutorialEvent } from '../src/components/AlarmForm/RotationWizard';
 import { cycleTutorialStepsKo, rotationTutorialStepsKo } from '../src/content/tutorialSteps.ko';
@@ -55,6 +56,8 @@ export default function App() {
   const shiftShare = useShiftShare(); // 근무표 보내기(설정 항목)·받기 신호 — 받은 근무는 [공유] 탭에서만 쓴다
   useHolidaySync();
   const { notifGranted, requestPermission, overlayGranted, requestOverlayPermission, tick, ringing, stopRinging, snoozeRinging, startupPermsDone } = useAlarmNotifications(alarms, updateAlarm, loaded);
+  // 울림 카드 관문(1.6.6) — 울리면 열린 모달을 닫고 카드를 띄운다. iOS 일반(Expo) 알림은 카드를 안 그리니 대상 아님
+  const ringCard = useRingCardGate(!!ringing && (Platform.OS === 'android' || ringing.source === 'alarmkit'));
   // 알람 화면 권한 안내(3일에 한 번) — Android 14+ 전체 화면 알림, iOS 26+ AlarmKit 거부. 표시 권한이 꺼져 있으면
   // 아래 showOverlayPrompt가 먼저 묻고 이건 묻지 않는다(창 두 개가 겹치지 않게).
   // 1.6.2: 알람 저장 직후에도 꺼진 허용(알림·다른 앱 위에 표시·전체 화면 알림)을 한 실행에 한 번 안내 — '다른 앱 위에 표시'는 아래 같은 안내 창을 쓴다
@@ -333,7 +336,7 @@ export default function App() {
           alarms: alarms.map(a => ({ id: a.id, typeId: a.typeId, rm: a.rm, label: a.label, active: a.active, snd: a.snd, vib: a.vib, role: a.groupRole })),
           pending: pending.map(n => ({ id: n.identifier, when: fmtT(n.trigger), title: n.content.title, body: n.content.body, sound: (n.content as any).sound ?? null }))
             .sort((a, b) => String(a.when).localeCompare(String(b.when))),
-          alarmkit: { ...alarmKitEnv(), mode: isAlarmKitMode(), scheduled: await listAlarmKit() },
+          alarmkit: { ...alarmKitEnv(), mode: isAlarmKitMode(), scheduled: await listAlarmKit(), failures: alarmKitFailures() },
           presented: presented.map(n => ({ id: n.request.identifier, title: n.request.content.title, body: n.request.content.body, date: new Date(n.date).toISOString() })),
         };
         await AsyncStorage.setItem('dev_report', JSON.stringify(report));
@@ -344,7 +347,7 @@ export default function App() {
     if (q.updatePreview != null) { appUpdate.preview(); return; }
     // alarmapp://?k=…&akTest=<분> — iOS 26+ AlarmKit 무음 테스트 알람(앱 알람 목록과 무관, 울림 화면 확인용).
     if (q.akTest != null) {
-      scheduleAlarmKitTest(Math.max(1, parseInt(String(q.akTest), 10) || 1));
+      scheduleAlarmKitTest(Math.max(1, parseInt(String(q.akTest), 10) || 1), typeof q.akSnd === 'string' ? q.akSnd : undefined);
       return;
     }
     // alarmapp://?k=…&lang=en|ja|…|system — 언어 설정을 바꾼다(기기 테스트에서 언어별 화면을 찍는 용도).
@@ -438,10 +441,50 @@ export default function App() {
     if (q.clearTestAlarms != null) {
       // testAlarm이 만든 '테스트 알람'과 testPattern=night가 만든 근무표(blockId 'tn1')만 지운다 — 사용자의 알람은 건드리지 않는다.
       const ids = new Set(alarms.filter(a => a.label === '테스트 알람' || a.pattern?.[0]?.blockId === 'tn1').map(a => a.id));
-      if (ids.size) deleteAlarms(ids);
+      // testOverride가 건 그날의 근무 변경도 지운다(사용자가 직접 건 다른 날 변경은 건드리지 않는다).
+      // 순서 주의: 변경을 먼저 지운 뒤 알람을 지운다 — setOverride의 재예약은 이 렌더의 alarms(지울 알람 포함)로 돌아,
+      // 알람을 먼저 지우면 그 재예약이 지운 알람을 다시 건다.
+      AsyncStorage.getItem('dev_test_override_ds')
+        .then(async ds => { if (ds) { await setOverride(ds, null); await AsyncStorage.removeItem('dev_test_override_ds'); } })
+        .catch(() => {})
+        .finally(() => { if (ids.size) deleteAlarms(ids); });
       // 테스트 알람의 "5분 후 다시"(9002)도 지운다 — 대기 중 스누즈가 테스트 알람 것이거나 기록이 없으면(남은 예약 정리)
       // iOS Expo 스누즈(1.6.4)는 테스트 알람을 지우면 그 재예약의 reconcileSnooze가 지운다 — 사용자 알람의 스누즈는 남긴다.
       if (Platform.OS === 'android') getPendingSnooze().then(s => { if (!s || ids.has(s.baseAlarmId)) cancelSnooze(); });
+      setTab('alarms');
+      return;
+    }
+    // alarmapp://?k=…&testOverride=<분> — 하루 근무 변경으로 시각이 바뀐 날의 알람(고친버그 47 남은 한계 기기 확인용, 진동만).
+    // 매일 '출근' 테스트 알람을 원래 시각 = 지금+<분>+2시간으로 만들고, 오늘만 대근으로 출근 시각을 지금+<분>으로 바꾼다.
+    // 그러면 오늘은 바뀐 시각에 울리고 알림 본문은 바뀐 시각(12-09), 보조 알림 묶음 키는 원래 시각(grp_{원래}_rep*)이다. 정리는 clearTestAlarms(알람과 이 날의 변경을 함께 지운다).
+    if (q.testOverride != null) {
+      const om = Math.max(1, parseInt(String(q.testOverride), 10) || 3);
+      const ot = new Date(Date.now() + om * 60_000);
+      const orig = new Date(ot.getTime() + 2 * 3600_000);
+      const p2 = (n: number) => String(n).padStart(2, '0');
+      const ds = `${ot.getFullYear()}-${p2(ot.getMonth() + 1)}-${p2(ot.getDate())}`;
+      // 순서 주의: 변경을 먼저 저장한 뒤 알람을 더한다. setOverride의 재예약은 이 렌더의 alarms(새 알람 없음)로 돌아,
+      // 알람을 먼저 더하면 그 재예약이 마지막 세대가 되어 새 알람이 예약되지 않는다. addAlarm은 변경 캐시를 바로 읽는다.
+      AsyncStorage.setItem('dev_test_override_ds', ds).catch(() => {});
+      setOverride(ds, { kind: 'substitute', work: { start: { hour: ot.getHours(), min: ot.getMinutes() } } })
+        .finally(() => addAlarm({
+          typeId: 'commute', label: '테스트 알람', hour: orig.getHours(), min: orig.getMinutes(),
+          rm: 'wdcustom', days: [0, 1, 2, 3, 4, 5, 6], cd: 3, rd: 1,
+          snd: 'none', vib: 'pulse', sd: '',
+        }));
+      setTab('alarms');
+      return;
+    }
+    // alarmapp://?k=…&testWeekly=<분> — <분> 뒤 시각의 '요일' 반복 '테스트 알람'(오늘 요일 하나, 기타·진동만). 1.6.6 iOS AlarmKit
+    // 요일 반복(.relative weekly)이 실제로 울리는지 기기 확인용. 근무 변경·공휴일과 무관한 '기타'라 weekly 한 건으로 걸린다. 지우기는 clearTestAlarms.
+    if (q.testWeekly != null) {
+      const wm = Math.max(1, parseInt(String(q.testWeekly), 10) || 3);
+      const wt = new Date(Date.now() + wm * 60_000);
+      addAlarm({
+        typeId: 'custom', label: '테스트 알람', hour: wt.getHours(), min: wt.getMinutes(),
+        rm: 'wdcustom', days: [(wt.getDay() + 6) % 7], cd: 3, rd: 1,
+        snd: 'none', vib: 'pulse', sd: '',
+      });
       setTab('alarms');
       return;
     }
@@ -760,10 +803,13 @@ export default function App() {
         </>
       )}
 
-      {/* Android 알람 울림 모달 (포그라운드) */}
-      {Platform.OS === 'android' && (
+      {/* 알람 울림 모달 (포그라운드) — Android, 그리고 iOS AlarmKit이 울리는 중 앱을 열었을 때(1.6.6: 시스템 배너가 사라져 끌 곳이 없었다).
+          1.6.6: 다른 모달이 열린 채 울리면 iOS가 이 카드를 무시했다 — useRingCardGate가 열린 모달을 닫고 띄우며, 안 뜨면 다시 띄운다(key). */}
+      {(Platform.OS === 'android' || ringing?.source === 'alarmkit') && (
         <AlarmRinging
-          visible={!!ringing}
+          key={ringCard.key}
+          visible={ringCard.visible}
+          onShow={ringCard.onShow}
           title={ringing?.title ?? ''}
           body={ringing?.body ?? ''}
           source={ringing?.source ?? 'expo'}

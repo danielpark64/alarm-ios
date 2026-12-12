@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, TouchableOpacity, Modal, ScrollView } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { SHIFTS, ShiftPeriod, REST_COLOR } from '../../constants';
 import { useColors } from '../../hooks/useTheme';
@@ -24,6 +25,7 @@ interface Props {
 // RotationWizard(신규 생성)와 WorkPatternBuilder(수정)가 공유한다.
 export function AddShiftModal({ visible, onClose, onPick, itemRefs }: Props) {
   const C = useColors();
+  useCloseOnRinging(visible, onClose); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts)
   const s = makeStyles(C);
   const { t } = useT();
   return (

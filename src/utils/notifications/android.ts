@@ -86,3 +86,10 @@ export function nativeCancelSnooze() {
   if (Platform.OS !== 'android' || !AlarmModule?.cancelSnooze) return;
   AlarmModule.cancelSnooze();
 }
+
+/** 네이티브(AlarmService)가 울리는 중이고 폰을 쓰는 중(화면 켜짐·잠금 풀림)인지 — Expo 보조 알림을 알림 줄에 올릴지 판단(고친버그 47).
+ *  모르면(모듈 없음·오류) false → 예전처럼 올린다. */
+export async function isNativeRingingInUse(): Promise<boolean> {
+  if (Platform.OS !== 'android' || !AlarmModule?.isRingingInUse) return false;
+  try { return !!(await AlarmModule.isRingingInUse()); } catch { return false; }
+}

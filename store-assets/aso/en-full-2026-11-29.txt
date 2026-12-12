@@ -1,0 +1,40 @@
+"It was on, but it didn't ring." For anyone who works shifts, that's the worst thing an alarm can do.
+RotaWake was built around preventing exactly that.
+
+⏰ Rings as reliably as your built-in alarm
+Even with the screen off, in silent mode, Do Not Disturb or Focus, it rings just like the clock app that came with your phone. You can stop it straight away without unlocking, and when you switch an alarm off, every scheduled trigger is cancelled, so there's no more "I turned it off but it rang again." (On iPhone, this needs iOS 26 or later.)
+(It may not ring if the phone is off, the app was force-stopped, or a battery-saver app puts it to sleep; the in-app guide explains more.)
+
+📅 Enter your rota once: alarms and calendar fill themselves in
+Enter the order of your shifts once and your clock-in and clock-out alarms are set from today onwards, while the calendar colours in your work days and days off. No more keeping the rota in one place and the alarms in another.
+
+🔁 Any shift pattern, exactly as it is
+2-2-3 (Pitman / Panama) · 4 on 4 off · DuPont · 2 days, 2 nights, 2 off · 8-hour rotating Earlies, Lates and Nights · 24/48 and 24/72 — stack shift blocks (Early, Mid, Late, Day, Night, Off) in the order you work them and the pattern repeats on its own. Start from a common shift pattern in seconds, or build your own. Simple cycles such as "every N days" or "N days on, N days off" work too.
+
+📌 Made for
+・Nurses, firefighters, police officers, factory and production workers, power plant staff, rail workers and security staff: anyone who works shifts
+・Night and 24-hour shift workers who always get muddled setting alarms before bed
+・Drivers, hospitality and airport crews whose rotas keep changing
+・Anyone who simply wants tidy repeating alarms
+
+🌙 Night shifts that cross midnight
+A night shift from 22:00 to 06:00 belongs to the day it starts. The clock-out alarm rings the next morning, and the calendar, skips and day changes all stay on the correct work day.
+
+🔄 Change a single day
+Swapped a shift or took a day off? Tap that date. Leave, half day and sick leave turn the alarms off or adjust the time. Cover, extra shift, overtime and on-call switch alarms on even for a day off. Comp days are counted for you each month and year.
+
+🏠 Today and tomorrow at a glance
+Open the app and see today's and tomorrow's shift straight away, plus your next alarm.
+
+🔒 No account · Nothing leaves your phone
+No sign-up and no login. Your shifts and alarms are stored only on your device.
+
+🌗 Dark and light themes, adjustable text size
+
+🌍 9 languages
+English, 한국어, 日本語, 简体中文, 繁體中文, Español, Français, Deutsch, Português. Choose whether your week starts on Sunday or Monday.
+
+⌚ Works with your smartwatch
+When the alarm rings on your phone, your watch is notified too.
+
+If irregular hours make setting alarms a chore, let RotaWake keep your alarms and your shift calendar together.

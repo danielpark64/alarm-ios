@@ -174,6 +174,12 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         MainActivity.onRingingEnded()
     }
 
+    /** 네이티브가 울리는 중이고 폰을 쓰는 중(화면 켜짐·잠금 풀림)인지 — JS가 Expo 보조 알림(+1/+2분)을 알림 줄에 올릴지 정한다(고친버그 47) */
+    @ReactMethod
+    fun isRingingInUse(promise: Promise) {
+        promise.resolve(AlarmService.currentRinging != null && AlarmService.isPhoneInUse(reactContext))
+    }
+
     // 현재 AlarmService가 울리고 있는 알람 정보 (앱 재시작/포그라운드 복귀 시 인앱 끄기 팝업 복구용)
     @ReactMethod
     fun getCurrentRinging(promise: Promise) {
@@ -203,6 +209,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         val body = prefs.getString("body", null)
         val at = prefs.getLong("at", 0L)
         val baseAlarmId = prefs.getInt("baseAlarmId", -1)
+        // 덮어쓴 앞 울림들의 알람 id(쉼표, verify-fix WARN-A)·끈 시각 — JS가 이번 회차 보조만 지운다(WARN-B)
+        val baseAlarmIds = prefs.getString("baseAlarmIds", "") ?: ""
         if (body != null) prefs.edit().clear().apply()
         if (body == null || System.currentTimeMillis() - at > 3 * 60 * 1000L) {
             promise.resolve(null)
@@ -211,6 +219,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(Arguments.createMap().apply {
             putString("body", body)
             putInt("baseAlarmId", baseAlarmId)
+            putString("baseAlarmIds", baseAlarmIds)
+            putDouble("at", at.toDouble())
         })
     }
 
@@ -221,6 +231,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         val body = prefs.getString("body", null)
         val at = prefs.getLong("at", 0L)
         val baseAlarmId = prefs.getInt("baseAlarmId", -1)
+        // 덮어쓴 앞 울림들의 알람 id(쉼표, verify-fix WARN-A)·끈 시각 — JS가 이번 회차 보조만 지운다(WARN-B)
+        val baseAlarmIds = prefs.getString("baseAlarmIds", "") ?: ""
         if (body != null) prefs.edit().clear().apply()
         if (body == null || System.currentTimeMillis() - at > 3 * 60 * 1000L) {
             promise.resolve(null)
@@ -229,6 +241,8 @@ class AlarmModule(private val reactContext: ReactApplicationContext) :
         promise.resolve(Arguments.createMap().apply {
             putString("body", body)
             putInt("baseAlarmId", baseAlarmId)
+            putString("baseAlarmIds", baseAlarmIds)
+            putDouble("at", at.toDouble())
         })
     }
 

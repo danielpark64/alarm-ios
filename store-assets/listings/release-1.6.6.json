@@ -1,0 +1,85 @@
+{
+  "_note": "1.6.6 새로운 기능 (2026-12-09, feature/lock-dismiss). 작은 수정만 있는 판이라 한 줄(본부/규칙/출시노트.md) — 문구는 세이람 1.2.5(~/dev/sayram/docs/release-1.2.5-notes.md) 그대로. play = Google Play(vc18), ios = App Store(빌드 24~). 이모지·앱 밖 결제·후원 안내 없음. App Store 15개 로캘 배치는 _asc_locales.",
+  "_asc_locales": {
+    "ko": [
+      "ko"
+    ],
+    "en": [
+      "en-US",
+      "en-GB",
+      "en-AU",
+      "en-CA"
+    ],
+    "ja": [
+      "ja"
+    ],
+    "zh-Hans": [
+      "zh-Hans"
+    ],
+    "zh-Hant": [
+      "zh-Hant"
+    ],
+    "es": [
+      "es-ES",
+      "es-MX"
+    ],
+    "fr": [
+      "fr-FR",
+      "fr-CA"
+    ],
+    "de": [
+      "de-DE"
+    ],
+    "pt": [
+      "pt-BR",
+      "pt-PT"
+    ]
+  },
+  "_play_locales": {
+    "ko": "ko-KR",
+    "en": "en-US",
+    "ja": "ja-JP",
+    "zh-Hans": "zh-CN",
+    "zh-Hant": "zh-TW",
+    "es": "es-ES",
+    "fr": "fr-FR",
+    "de": "de-DE",
+    "pt": "pt-BR"
+  },
+  "ko": {
+    "play": "• 작은 버그를 수정했어요.",
+    "ios": "• 작은 버그를 수정했어요."
+  },
+  "en": {
+    "play": "• Minor bug fixes.",
+    "ios": "• Minor bug fixes."
+  },
+  "ja": {
+    "play": "• 軽微な不具合を修正しました。",
+    "ios": "• 軽微な不具合を修正しました。"
+  },
+  "zh-Hans": {
+    "play": "• 修复了一些小问题。",
+    "ios": "• 修复了一些小问题。"
+  },
+  "zh-Hant": {
+    "play": "• 修正了一些小問題。",
+    "ios": "• 修正了一些小問題。"
+  },
+  "es": {
+    "play": "• Corrección de errores menores.",
+    "ios": "• Corrección de errores menores."
+  },
+  "fr": {
+    "play": "• Correction de bugs mineurs.",
+    "ios": "• Correction de bugs mineurs."
+  },
+  "de": {
+    "play": "• Kleinere Fehlerbehebungen.",
+    "ios": "• Kleinere Fehlerbehebungen."
+  },
+  "pt": {
+    "play": "• Correção de pequenos erros.",
+    "ios": "• Correção de pequenos erros."
+  }
+}

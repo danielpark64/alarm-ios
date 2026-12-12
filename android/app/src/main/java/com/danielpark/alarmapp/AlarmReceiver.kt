@@ -68,6 +68,10 @@ class AlarmReceiver : BroadcastReceiver() {
             putExtra("crescendo", crescendo)
             putExtra("workDate", workDate)
             putExtra("fireAt", fireAt)
+            // 고친버그 47(1.6.6): 이 슬롯의 예약 시각·보조 여부 — 끈 뒤 늦게 온 울림 거르기(isStaleRing)와
+            // 폰을 쓰는 중 보조 슬롯을 제자리에 두기(quietRep)에 쓴다. 옛 예약엔 없다(0 → 끈 뒤 15초 안이면 버림)
+            putExtra("triggerAt", intent.getLongExtra("triggerAt", 0L))
+            putExtra("isRep", isRep)
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             context.startForegroundService(svcIntent)
@@ -80,7 +84,9 @@ class AlarmReceiver : BroadcastReceiver() {
 
         // rep 슬롯 예약 (+1분, +2분) — isRep=true로 재귀 방지
         for (repIdx in 1..2) {
+            val triggerAt = System.currentTimeMillis() + repIdx * 60_000L
             val repIntent = Intent(context, AlarmReceiver::class.java).apply {
+                putExtra("triggerAt", triggerAt)  // 고친버그 47 — 이 보조 슬롯의 예약 시각
                 putExtra(AlarmService.EXTRA_TITLE, title)
                 putExtra(AlarmService.EXTRA_BODY, body)
                 putExtra("alarmId", alarmId)
@@ -98,7 +104,6 @@ class AlarmReceiver : BroadcastReceiver() {
                 context, AlarmIds.repSlotId(alarmId, repIdx), repIntent,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-            val triggerAt = System.currentTimeMillis() + repIdx * 60_000L
             scheduleExact(context, am, triggerAt, repPi)
         }
 
@@ -112,6 +117,7 @@ class AlarmReceiver : BroadcastReceiver() {
             AlarmScheduling.nextWeeklyTrigger(hour, min, weekday)
         else return
 
+        intent.putExtra("triggerAt", nextTrigger) // 다음 주 발화의 예약 시각(고친버그 47)
         val pi = PendingIntent.getBroadcast(
             context, alarmId, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT

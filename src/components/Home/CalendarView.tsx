@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
 import { View, Pressable, TouchableOpacity, Modal, StyleSheet, useWindowDimensions, TextInput, ScrollView, Keyboard, KeyboardAvoidingView, Platform } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures } from 'react-native-gesture-handler';
 import { Text } from '../common/AppText';
 import { Alarm, DAYS, DAYS_DISPLAY, MONTH_KEYS, DayOverride, DayOverrides, OverrideKind, OVERRIDE_KINDS, pickableOverrideKinds, SHIFTS, DEFAULT_SHIFT_TIMES, DEFAULT_SHIFT_TIME_FALLBACK, ShiftPeriod } from '../../constants';
@@ -261,6 +262,9 @@ export function CalendarView({ alarms, overrides, onSetOverride, onEditAlarm, on
   const isKR = lang === 'ko';
   const showLunar = showLunarRaw && isKR; // 음력 표기는 한국어일 때만
   const [showYearPicker, setShowYearPicker] = useState(false);
+  // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts)
+  useCloseOnRinging(showYearPicker, () => setShowYearPicker(false));
+  useCloseOnRinging(selDate != null, () => setSelDate(null)); // 하루 근무 변경 팝업 — 고르던 변경은 저장 안 함
   // AppText와 같은 배율표 — 칸 높이를 글자 배율에 맞춰 키우기 위해 읽는다
   const { fontScale } = useFontScale();
   const cellScale = fontScale === 'large' ? 1.30 : fontScale === 'small' ? 0.9 : 1;

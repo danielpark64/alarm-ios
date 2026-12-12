@@ -1,0 +1,56 @@
+{
+ "ko": {
+  "name": "교대알람 - 근무표 알람·교대근무 달력",
+  "subtitle": "기본 알람처럼 울리는 근무 알람",
+  "short": "근무표 한 번이면 출퇴근 알람이 저절로 — 기본 알람처럼 울려요. 가입·로그인 없는 무료 앱",
+  "keywords": "3교대,2교대,4조2교대,간호사,듀티,야간근무,출근알람,퇴근알람,격일,비번,스케줄,위젯,반복알람"
+ },
+ "en": {
+  "name": "RotaWake: Shift Alarm & Rota",
+  "subtitle": "Rings like your built-in alarm",
+  "short": "Enter your rota once; alarms ring like built-in ones. Free, no sign-up",
+  "keywords": "shift,work,schedule,nurse,night,roster,calendar,rotation,duty,2-shift,3-shift,widget,repeat"
+ },
+ "ja": {
+  "name": "RotaWake：シフト勤務アラーム・勤務表",
+  "subtitle": "標準アラームのように鳴る勤務アラーム",
+  "short": "勤務表を一度入れるだけで出退勤アラームが自動に。標準アラームのように鳴ります。登録不要の無料アプリ",
+  "keywords": "シフト,交代勤務,看護師,夜勤,2交代,3交代,勤務表,カレンダー,目覚まし,出勤,ウィジェット"
+ },
+ "zh-Hans": {
+  "name": "RotaWake：倒班闹钟·排班表",
+  "subtitle": "像系统闹钟一样响的上班闹钟",
+  "short": "排班表填一次，上下班闹钟自动设好，像系统闹钟一样响。免注册的免费应用",
+  "keywords": "倒班,排班,护士,夜班,两班倒,三班倒,值班,日历,上班,闹钟,小组件"
+ },
+ "zh-Hant": {
+  "name": "RotaWake：輪班鬧鐘·班表",
+  "subtitle": "像系統鬧鐘一樣響的上班鬧鐘",
+  "short": "班表填一次，上下班鬧鐘自動設好，像系統鬧鐘一樣響。免註冊的免費 App",
+  "keywords": "輪班,排班,護理師,夜班,兩班制,三班制,值班,行事曆,上班,鬧鐘,小工具"
+ },
+ "es": {
+  "name": "RotaWake: alarma de turnos",
+  "subtitle": "Suena como la alarma integrada",
+  "short": "Tu cuadrante una vez, alarmas como las del reloj. Gratis y sin cuenta",
+  "keywords": "turnos,cuadrante,enfermera,noche,horario,calendario,rotación,trabajo,guardia,widget"
+ },
+ "fr": {
+  "name": "RotaWake : alarme de poste",
+  "subtitle": "Sonne comme le réveil intégré",
+  "short": "Planning saisi une fois, alarmes comme le réveil. Gratuit et sans compte",
+  "keywords": "horaires,planning,infirmière,nuit,3x8,2x8,calendrier,roulement,travail,garde,widget"
+ },
+ "de": {
+  "name": "RotaWake: Schichtwecker & Plan",
+  "subtitle": "Klingelt wie der System-Wecker",
+  "short": "Schichtplan einmal eingeben, Wecker wie vom System. Gratis & ohne Konto",
+  "keywords": "schicht,dienstplan,pflege,nachtschicht,kalender,wechselschicht,arbeit,dienst,widget"
+ },
+ "pt": {
+  "name": "RotaWake: alarme de turnos",
+  "subtitle": "Toca como o alarme do sistema",
+  "short": "Escala uma vez e alarmes como os do sistema. Grátis e sem cadastro",
+  "keywords": "turnos,escala,enfermeira,plantão,noturno,calendário,rodízio,trabalho,horário,widget"
+ }
+}

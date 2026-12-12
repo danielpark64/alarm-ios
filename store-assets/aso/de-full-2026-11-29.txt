@@ -1,0 +1,40 @@
+„Er war an – und hat nicht geklingelt.“ Das Schlimmste, was ein Wecker in der Schichtarbeit tun kann.
+RotaWake ist von Anfang an darauf ausgelegt, genau das zu verhindern.
+
+⏰ Klingelt so zuverlässig wie der eingebaute Wecker
+Auch bei ausgeschaltetem Bildschirm, lautlos, bei „Nicht stören“ oder im Fokus-Modus klingelt er wie der Wecker der Uhr-App, die auf deinem Handy schon drauf ist. Du schaltest ihn sofort aus, ohne zu entsperren, und wenn du einen Wecker abschaltest, wird alles Geplante gelöscht – kein „ausgeschaltet und trotzdem wieder geklingelt“ mehr. (Auf dem iPhone ab iOS 26.)
+(Ausbleiben kann er, wenn das Handy aus ist, die App zwangsweise beendet wurde oder eine Energiespar-App sie schlafen legt – mehr dazu in der Anleitung in der App.)
+
+📅 Schichtplan einmal eingeben – Wecker und Kalender kommen von selbst
+Gib die Reihenfolge deiner Schichten einmal ein: Ab heute sind die Wecker für Dienstbeginn und Dienstende gestellt, und der Kalender färbt Arbeitstage und freie Tage ein. Schluss mit „Dienstplan hier, Wecker dort“.
+
+🔁 Jedes Schichtmodell, genau wie es ist
+Wechselschicht · Vollkonti (Früh, Spät, Nacht) · Vier-Schicht-System · 12-Stunden-Schichten mit 4 Tagen Dienst und 4 Tagen frei · 2-2-3 · 24-Stunden-Dienst (24/48 und 24/72) – reihe Schichtblöcke (Früh, Mittel, Spät, Tag, Nacht, Frei) in deiner Reihenfolge aneinander, und das Muster wiederholt sich von selbst. Wähle einen gängigen Schichtplan und leg in Sekunden los, oder bau deinen eigenen. Einfache Zyklen wie „alle N Tage“ oder „N Tage Arbeit, N Tage frei“ gehen ebenfalls.
+
+📌 Gemacht für
+・Pflegekräfte, Feuerwehr, Polizei, Produktion und Werk, Kraftwerke, Bahn und Sicherheitsdienst – alle, die im Schichtdienst arbeiten
+・Nachtschicht und 24-Stunden-Dienst, wenn das Weckerstellen vor dem Schlafen jedes Mal verwirrt
+・Fahrerinnen und Fahrer, Hotel- und Flughafenpersonal mit wechselnden Plänen
+・Alle, die einfach ordentliche Wiederholungswecker möchten
+
+🌙 Nachtschichten über Mitternacht
+Eine Nachtschicht von 22:00 bis 06:00 Uhr gehört zu dem Tag, an dem sie beginnt. Der Wecker zum Dienstende klingelt am nächsten Morgen, und Kalender, Ausnahmen und Tagesänderungen bleiben beim richtigen Arbeitstag.
+
+🔄 Einen einzelnen Tag ändern
+Schicht getauscht oder frei genommen? Tippe auf das Datum. Urlaub, halber Tag und Krank schalten die Wecker aus oder passen die Zeit an. Vertretung, Zusatzschicht, Überstunden und Bereitschaft schalten sie auch an einem freien Tag ein. Freizeitausgleich wird für dich pro Monat und Jahr gezählt.
+
+🏠 Heute und morgen auf einen Blick
+Beim Öffnen siehst du sofort die Schicht von heute und morgen und deinen nächsten Wecker.
+
+🔒 Kein Konto · Nichts verlässt dein Handy
+Keine Registrierung, kein Login. Schichten und Wecker liegen nur auf deinem Gerät.
+
+🌗 Dunkles und helles Design, einstellbare Schriftgröße
+
+🌍 9 Sprachen
+Deutsch, English, 한국어, 日本語, 简体中文, 繁體中文, Español, Français, Português. Wähle, ob deine Woche am Sonntag oder am Montag beginnt.
+
+⌚ Funktioniert mit deiner Smartwatch
+Klingelt der Wecker auf dem Handy, meldet sich auch die Uhr.
+
+Wenn unregelmäßige Arbeitszeiten das Weckerstellen zur Last machen, hält RotaWake Wecker und Schichtkalender für dich zusammen.

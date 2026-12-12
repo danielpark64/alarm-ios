@@ -1,5 +1,70 @@
 # 버그 이력
 
+## 2026-12-10 · [위험] iOS 잠금 상태에서 화면 아무 데나 닿으면 알람이 꺼짐(사용자 폰 1.6.6(34), 워치 착용)
+- 증상: 잠긴 채 울릴 때 화면을 건드리기만 해도 꺼져 알람을 놓침. 사용자 "끄기 버튼이 있는데 왜 폰 전체야".
+- 원인: 잠금 화면 알람 화면은 AlarmKit 시스템 UI(26.1+ 밀어서 끔, 앱이 못 고름 — SDK stopButton 26.1 deprecated "will no longer be used"). 우리 몫은 34부터 iOS에도 뜨는 앱 안 울림 카드 — [끄기]가 누르기 한 번(68px 원)이라, 잠금 화면 알람을 눌러 Face ID로 바로 열린 앱 위 카드에 손가락이 닿으면 꺼짐.
+- 고침: `src/components/SlideToStop.tsx`(80% 이상 밀어야, 판정 `ringCard.slideStopDone`) — AlarmRinging [끄기] 교체(iOS·Android 공용). logic ring-card ④·정적 ⑤. vc29·iOS 35.
+- 같은 틀: "알람을 끄는 조작이 한 번 닿기" — 세이람 울림 화면도 확인 필요(고친버그 89).
+- 시스템 몫: '한 번 터치 동작 선호'(손쉬운 사용 › 터치)가 켜져 있으면 시스템 화면도 누르는 [끔]. 측면 버튼도 끔.
+
+## 2026-12-09 · [중간] verify-fix(b644736..e245ebe) WARN 3 — AlarmKit 끄기 실패 시 끌 곳 사라짐·미룬 재예약 늦음·카드 재시도 소진
+**증상**: W-a 앱 안 울림 카드 [끄기]·[5분 후 다시]가 결과 전에 카드를 닫고, Swift는 `try?`로 실패를 삼켜 JS가 개수를 안 봄 → 실패하면 카드가 사라진 채 계속 울림(끌 곳 없음, 알람-맨앞.md 위반 가능).
+W-b 앱이 켜진 채 잠금 화면·워치에서 끄면 미룬 재예약(울리는 동안 건너뛴 요일 예약의 바뀐 설정)이 다음 포그라운드 복귀까지 밀림.
+W-c ① 카드 재시도(5번·약 8초)를 앱이 뒤에 있는 동안 다 써 버리면 돌아와도 관문이 다시 안 돎 ② 첫 `check()`에 `.catch` 없음.
+**수정**: W-a Swift `stopAlerting`·`snoozeAlerting`이 do/catch로 성공만 세고 실패는 `failures`에 남김. JS `recheckIfIncomplete` — 처리 수가 요청보다 적으면(`alarmKitActionIncomplete`) 방금 누른 예약을 가리지 않고 AlarmKit 목록을 한 번 다시 읽어 아직 alerting이면 카드를 다시 띄움(자동 재시도 없음 — 무한 반복 없음).
+W-b `onAlarmsUpdated` 이벤트의 check에서 `alarmKitSettled`(울리는 중·다시 울림 대기·일시정지 0)이고 미룬 표시가 있을 때만 `runDeferredReschedule` — 표시를 재예약보다 먼저 지우고, `akDeferredBusyRef` 재진입 가드, 겹침은 rescheduleAll 세대 번호(isStaleGen). 앱 카드 [끄기]는 바로 재예약하므로 표시를 먼저 지움.
+W-c `useRingCardGate`가 포그라운드 복귀 때 아직 카드가 안 떴으면 재시도 횟수 0·새로 마운트·처음부터 다시. 첫 `check().catch(() => {})`.
+**재발 방지**: logic `alarmkit-ringing.test.js` W-a 5건·W-b 5건, 정적 "④ AlarmKit 끄기 실패 시 카드 복구·미룬 재예약·카드 재시도(WARN 3)" — 둘 다 먼저 레드.
+**같은 패턴 주의**: 결과를 기다리기 전에 화면을 닫는 버튼은 실패 시 되돌릴 길을 둔다. 이벤트에서 재예약할 땐 재예약이 같은 이벤트를 내므로 표시를 먼저 지우고 재진입을 막는다.
+파일: `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, `src/hooks/useAlarmNotifications.ts`, `src/hooks/useRingCardGate.ts`, `src/utils/snoozeCheck.ts`, `src/utils/notifications/alarmkit.ts`(주석).
+
+## 2026-12-09 · [치명] 다른 팝업(RN 모달)이 열린 채 울리면 iOS 울림 카드가 안 떠 끌 곳이 없음(1.6.6 iOS 32 한계)
+**증상**: 116a5a2에서 iOS AlarmKit 울리는 중 앱 안 울림 카드(AlarmRinging, RN Modal)를 띄우게 했지만, 알람 편집 안 팝업(시작일 달력·소리 고르기·반복 방식 등)·달력 하루 근무 변경 팝업·공유 창 등 다른 RN 모달이 열려 있으면 iOS가 두 번째 모달 present를 조용히 무시(ios_nested_modal_silent_fail) — 시스템 배너는 앱이 앞이면 사라져 끌 곳이 없을 수 있었다.
+**원인**: RN Fabric 모달은 `_isPresented=YES`를 먼저 세우고 root VC에서 present — 이미 떠 있는 창이 있으면 실패하고 다시 시도하지 않음.
+**수정**: `src/utils/ringingModals.ts`(등록부) + `useCloseOnRinging(열림, 닫기)` — <Modal>을 가진 10개 파일·19개 모달 전부 등록, 울림 시작 때 저장하지 않고 닫음(BlockTimeModal·WorkPatternBuilder 일수는 confirm이 아니라 취소). `useRingCardGate`: 모달 닫기 → iOS는 Swift `dismissPresented`(root의 Alert·공유 창 등 남은 창을 애니메이션 없이 닫음) → 닫은 게 있으면 450ms 뒤 카드 → onShow가 1.5초 안에 안 오면 다시 닫고 key로 새로 마운트(최대 5번). Android는 기다리지 않음(Dialog가 쌓여 늘 위), 모달 닫기만 같이. 편집 화면 본체는 남아 끈 뒤 이어서 편집.
+**재발 방지**: logic `ringing-modals.test.js`, 정적 "울릴 때 열린 모달 전부 닫고"(파일마다 `<Modal` 수 ≤ `useCloseOnRinging(` 수 — 새 모달을 넣고 등록을 빠뜨리면 FAIL).
+**같은 패턴 주의**: 새 <Modal>은 반드시 `useCloseOnRinging(열림, 취소)`. confirm을 넘기면 울림 때문에 편집 값이 저장된다. 조건부 `return null`보다 위에 훅을 둔다.
+파일: `src/utils/ringingModals.ts`, `src/hooks/{useCloseOnRinging,useRingCardGate}.ts`, `app/index.tsx`, `src/components/AlarmRinging.tsx`, `src/utils/notifications/alarmkit.ts`, `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, 모달 10개 파일.
+
+## 2026-12-09 · [치명] iOS AlarmKit 울리는 중 앱을 열면 ① 요일 반복 알람이 꺼지고 다음 주로 ② 끌 곳이 없음(1.6.5부터)
+**증상**: ① 요일 반복 알람(AlarmKit `.relative weekly`)이 울리는 중 앱을 열면 울림이 멈추고 이번 회차가 빠져 다음 주로 넘어감.
+② 울리는 중 앱을 열면 시스템 알람 배너가 사라지고(홈으로 나가도 안 돌아옴) 앱 안에 끄는 화면이 없어 끌 길이 없음 — 목록은 계속 alerting(소리 알람이면 계속 울릴 수 있음).
+**원인**: ① 포그라운드 복귀 재예약(`rescheduleAll`) — Swift `cancelAll(keep)`은 울리는 중을 남기지만, 이어서 core.ts 요일 갈래가 같은 UUID(`alarmKitUuid(id,'weekly')`)로
+`scheduleAlarmKitWeekly`를 다시 부르고 Swift `schedule()`이 먼저 `cancel(id:)`해 울림을 끊음 → 새 반복은 다음 회차(다음 주)부터. 날짜 갈래는 `ft <= now`라 안전.
+② 앱 안 울림 화면(AlarmRinging)이 Android 전용으로만 그려졌고, AlarmKit은 앱이 앞에 있으면 시스템 배너를 거둠.
+**수정**: ① `snoozeCheck.alarmKitSurvivorIds`(cancelAll 뒤에도 남는 예약: 예약됨이 아니고 keep에 속함) → `setAlarmKitBusy` → core.ts 요일 갈래가 `isAlarmKitBusy`면 건너뜀.
+남은 예약이 있었으면 deferred → 다음 복귀 재예약이 한 번 더 돌아 바뀐 설정 반영(이벤트로 재예약하지 않음 — 카운트다운 중 무한 반복 방지). Swift `schedule()`도 같은 UUID가 예약됨이 아니면 덮어쓰지 않음(이중 안전장치).
+② Swift `stopAlerting`·`snoozeAlerting`(AlarmManager stop·countdown)·`Events("onAlarmsUpdated")`(alarmUpdates). 앱이 앞에 올 때·앞에 있는 동안 상태가 바뀔 때 alerting이 있으면
+기존 `AlarmRinging`(Android와 같은 카드)을 source 'alarmkit'으로 띄움 — [끄기]=stop(겹친 것 전부, '한 번'은 바로 끔, 끈 뒤 재예약), [5분 후 다시]=countdown. 밖에서 끄면 화면도 닫힘.
+**재발 방지**: logic `alarmkit-ringing.test.js`, 정적 ⑭·⑮. 미니 기기 시험(체크리스트 "AlarmKit 울리는 중 앱 열기").
+**같은 패턴 주의**: "같은 식별자로 덮어써 예약"하는 재예약은 그 식별자가 지금 울리는 중일 수 있다 — 덮어쓰기 전에 상태를 볼 것. 울림 UI를 플랫폼 하나에만 그리면 다른 플랫폼에서 시스템 UI가 사라질 때 끌 곳이 없다.
+파일: `modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift`, `src/utils/notifications/{alarmkit,core,index}.ts`, `src/utils/snoozeCheck.ts`, `src/hooks/useAlarmNotifications.ts`, `src/components/AlarmRinging.tsx`, `app/index.tsx`.
+
+## 2026-12-09 · [중간] 덮어쓰인 울림을 끄면 보조 알림이 남아 다시 울림(verify-fix WARN-A·B, 고친버그 86 후속·47 관련)
+**증상**: ① 같은 분에 일반 알람이 먼저 울리고 로테이션 알람이 덮어쓴 뒤 끄면 일반 알람의 Expo 보조(grp_*_rep1/2)가 1~2분 뒤 울림(91f79ed 회귀).
+② 32 기기 시험에서 더 찾음: 같은 상황에서 덮어쓴 로테이션 알람의 **네이티브** +1/+2분 보조도 다시 울림(예전부터 — 덮어쓰기 때만).
+③ 앱이 꺼진 채 끈 뒤 3분 안에 앱을 열면 다음 회차 Expo 보조가 지워짐(덜 울림 — 다음 재예약까지 예비 빔).
+**원인**: ① 끄기 뒷정리가 지금 울림 baseAlarmId 하나로만 묶음 키를 찾음(로테이션 → null). AlarmService는 덮어쓸 때 앞 울림의 notifyStopped를 안 보냄.
+② 알림 [끄기] PendingIntent가 `FLAG_IMMUTABLE`만 + 같은 requestCode → 처음 울린 알람의 alarmId가 굳어 ACTION_STOP의 cancelReps가 엉뚱한 id.
+③ `waitAlarmsLoaded`는 시작 재예약 뒤에 풀려, consumeLast* 취소가 방금 건 다음 회차 칸(같은 식별자)을 지움.
+**수정**: ① `AlarmService.overriddenRings` → 끄기·스누즈 때 markStopped·cancelReps, JS엔 `baseAlarmIds` → `repGuard.stopRingIds`·`repGroupKeysForStop`.
+② 끄기·스누즈가 버튼 id·`currentRinging.alarmId`·덮어쓴 id 모두 cancelReps, 버튼 인텐트 `FLAG_UPDATE_CURRENT`.
+③ `cancelRepSeries(idBase, dueBy)` — `repSlotsToCancel`로 끈 시각 + 125초 안에 울릴 칸만(`repCancelDueBy`), 끈 시각은 네이티브 기록 `at`.
+**재발 방지**: logic `rep-stop-cleanup.test.js`, 정적 ⑪-3. 기기 32·노트(덮어쓰기 양쪽 순서)·32 다음 회차 유지·근무 변경 날.
+**같은 패턴 주의**: "울리는 중 새 울림이 덮어쓰는" 서비스는 앞 울림의 뒷정리를 잃기 쉽다 — 덮어쓸 때 적어 두고 끌 때 함께. 고정 requestCode + IMMUTABLE PendingIntent는 extras가 굳는다(세이람 확인 필요).
+파일: `AlarmService.kt`, `AlarmModule.kt`, `src/utils/repGuard.ts`, `src/utils/notifications/{core,index}.ts`, `src/hooks/useAlarmNotifications.ts`.
+
+## 2026-12-09 · [낮음·문구] 하루 근무 변경 날 Android 울림 알림·보조 알림 본문이 원래 시각(고친버그 86)
+**증상**: 22:10 출근을 오늘만 20:10으로 바꾼 날, 20:10에 울리는 Android 상시 알림(9001)·워치·+1/+2분 Expo 보조 알림 본문이 "22:10 알람".
+**원인**: 끄기·스누즈 뒷정리(`cancelExpoGroupReps`·`afterNativeStop`·alarmSnoozed·consumeLast*·인앱 끄기/스누즈)가 네이티브 본문 맨 앞 HH:MM으로
+보조 알림 묶음 키(grp_시_분)를 만들었다(`groupKeyFromBody`). 묶음 키는 원래 시각이라 본문을 일부러 원래 시각으로 묶어 둠(core.ts 옛 주석 "고쳤다가 되돌림").
+**수정**: 묶음 키는 울린 알람 id(baseAlarmId — alarmStopped·alarmSnoozed·consumeLast*·getCurrentRinging이 이미 넘김)로 알람 목록에서 찾는다
+(`repGuard.repGroupKeyForRing`, 로테이션·모르는 id는 null, 앱이 막 열린 때는 `waitAlarmsLoaded`). 예약 쪽 키도 같은 `groupKeyOf`.
+본문은 `ringBody(ringTimeOn(alarm, 근무일, overrides))` — Expo·네이티브 같은 문구, 보조 본문은 기준 울림 시각(plan.next). `groupKeyFromBody` 삭제.
+**재발 방지**: logic `ring-body.test.js`(바꾼 날·평소·야간 퇴근·9개 언어 `{time}` 시작·끄기 키 = 예약 키), 정적 ⑪-2(본문 정규식·본문 넘기기·네이티브 본문 원래 시각이면 FAIL).
+**같은 패턴 주의**: "본문 문구에서 식별자를 다시 만들기"는 문구를 바꾸는 순간 조용히 어긋난다 — 식별자는 id·data로 따로 실을 것.
+파일: `src/utils/repGuard.ts`, `src/utils/notifications/{core,index}.ts`, `src/hooks/useAlarmNotifications.ts`, `src/utils/alarmResponse.ts`, `AlarmService.kt`(주석).
+
 ## 2026-11-21 · [낮음] iOS 중간 위젯(주간 띠) 오늘 날짜가 두 자리면 숫자가 "2"/"1" 두 줄로 꺾임
 **증상**: 스토어 위젯 장을 찍다가 발견 — 21일 칸의 파란 알약 안 숫자가 세로로 두 줄. 월 달력(큰 위젯) 칸도 같은 `DayNumber`를 써서 좁으면 같은 위험.
 **원인**: `DayNumber`의 Text에 `lineLimit`/`fixedSize`가 없어, 좁은 칸에서 요일 글자와 폭을 나누다 줄바꿈됨(오늘이면 좌우 padding 5 + Capsule까지 붙어 더 좁음).

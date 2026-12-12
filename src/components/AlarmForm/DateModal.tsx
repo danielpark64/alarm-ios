@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, TouchableOpacity } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { CalendarPicker } from '../common/CalendarPicker';
 import { useColors } from '../../hooks/useTheme';
 import { makeStyles } from './styles';
@@ -16,6 +17,7 @@ interface Props {
 // 형제로 두면 두 모달이 동시에 present되어 iOS에서 달력이 안 뜬다(CycleRestControls 주석 참고).
 export function DateModal({ sd, setSd, visible, onClose }: Props) {
   const s = makeStyles(useColors());
+  useCloseOnRinging(visible, onClose); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts) — 훅이라 아래 조건부 return보다 먼저
 
   // 조건부 마운트 — 이 버그의 진짜 원인은 형제 모달 동시 present였고 이건 추가 안전장치일 뿐이다.
   // (상시 마운트 방식인 AddShiftModal/BlockTimeModal 등은 지금도 정상이니 따라 고칠 필요 없음)

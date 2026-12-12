@@ -575,7 +575,7 @@ _IK=$(cd "$ROOT" && node scripts/i18n-keys.js --check 2>&1)
 if echo "$_IK" | grep -q "누락 없음"; then ok "$(echo "$_IK" | tail -1)"; else fail "사전에 문제"; echo "$_IK" | head -12; fi
 
 # ㉓ 한국 전용 기능 게이트 — 공휴일 표는 한국어일 때만(getHoliday). 이 게이트가 빠지면 해외 사용자의 출근 알람이
-#    한국 공휴일에 조용히 안 울린다. 알림 본문 키는 {time}으로 시작해야 네이티브 끄기 경로가 시각을 읽는다.
+#    한국 공휴일에 조용히 안 울린다. 알림 본문 키는 {time}으로 시작한다(표시 규칙 — 12-09부터 끄기 경로는 본문을 읽지 않고 알람 id로 묶음을 찾는다).
 printf "  한국 공휴일 게이트(isKoreanLocale) + 알림 본문 키 ... "
 grep -A3 "export const getHoliday" "$ROOT/src/constants/holidays.ts" 2>/dev/null | grep -q "isKoreanLocale()" \
   && grep -q "'{time} 알람'" "$ROOT/src/utils/notifications/core.ts" 2>/dev/null \
@@ -641,13 +641,24 @@ grep -vE '^\s*(//|\*)' "$N" 2>/dev/null | grep -q 'readSibling(' \
   && { fail "sayramShareNative가 아직 readSibling(query)으로 매번 세이람을 부름"; } \
   || { grep -q 'if (needsPull(' "$N" 2>/dev/null && ok "" || fail "pullToInbox 앞에 needsPull 확인이 없음"; }
 
-# ⑦ 홍보 배너의 세이람 설치 확인은 실행 때 한 번만 — 앞으로 올 때마다 확인하지 않는다.
-printf "  배너가 세이람 설치를 실행 때 한 번만 확인하는지 ... "
+# ⑦ 세이람 설치 확인(공유용)은 실행 때 한 번만 — 앞으로 올 때마다 확인하지 않는다.
+printf "  세이람 설치를 실행 때 한 번만 확인하는지 ... "
 grep -q 'installedCache' "$N" 2>/dev/null \
-  && ! grep -q 'AppState' "$ROOT/src/components/Home/PromoBanner.tsx" 2>/dev/null \
-  && ok "" || { fail "sayramInstalled 결과를 기억하지 않거나 PromoBanner가 AppState마다 다시 확인함"; }
+  && ok "" || { fail "sayramInstalled 결과를 기억하지 않음"; }
 
-# ── iOS 26+ AlarmKit(2026-11-21) — 허용되면 소리 알람은 AlarmKit만, 진동만·거부·iOS 26 미만은 기존 Expo 그대로 ──
+# ⑧ 홍보 배너는 공용 묶음(@susu/common) PromoBanner 하나만(2026-12-08) — 로컬 배너로 되돌리거나 언어 게이트를 다시 넣지 않는다.
+#    규칙(본부/규칙/홍보-배너.md): 9개 언어 전부에 배너, 깔린 앱도 숨기지 않음(12-06), 후원은 한국어+Android만(묶음이 판정).
+printf "  알람 탭 배너가 @susu/common PromoBanner(9개 언어)인지 ... "
+_AT="$ROOT/src/components/Home/AlarmsTab.tsx"
+grep -qE "import \{[^}]*PromoBanner[^}]*\} from '@susu/common'" "$_AT" 2>/dev/null \
+  && grep -q 'appId="alarmapp"' "$_AT" \
+  && ! grep -qE "lang === 'ko' && <PromoBanner" "$_AT" \
+  && ! grep -q "from './PromoBanner'" "$_AT" \
+  && [ ! -f "$ROOT/src/components/Home/PromoBanner.tsx" ] && [ ! -f "$ROOT/src/utils/promoSlides.ts" ] \
+  && grep -q '"@susu/common"' "$ROOT/package.json" \
+  && ok "" || { fail "AlarmsTab이 공용 PromoBanner를 안 쓰거나, 한국어 게이트·로컬 배너(PromoBanner.tsx·promoSlides.ts)가 남아 있음"; }
+
+# ── iOS 26+ AlarmKit(2026-11-21) — 허용되면 모든 알람이 AlarmKit만(11-28부터 진동만도), 거부·iOS 26 미만은 기존 Expo 그대로 ──
 # ① AlarmKit 경로에선 Expo 메인 알림·보조(rep) 알림을 걸지 않는다 — 둘 다 걸면 같은 알람이 두 번 울린다.
 #    core.ts의 세 예약 지점(로테이션 루프·요일 WEEKLY·날짜 루프)이 모두 viaAK로 갈라지고, 보조 알림 두 함수가 AlarmKit 알람을 뺀다.
 _C="$ROOT/src/utils/notifications/core.ts"
@@ -687,6 +698,24 @@ printf "  AlarmKit 네이티브 호출이 직렬 큐를 거치는지 ... "
 _AK="$ROOT/src/utils/notifications/alarmkit.ts"
 if [ -f "$_AK" ] && ! grep -vE '^\s*//' "$_AK" | grep -E "native[!?]?\.(schedule|cancelForAlarm|cancelAll)\(" | grep -vq "serial("; then ok ""
 else fail "alarmkit.ts가 없거나 schedule/cancel 네이티브 호출이 serial()을 거치지 않음"; fi
+
+# ⑥ 진동만 알람도 AlarmKit(2026-11-28) — 실제 예약 두 함수(날짜·요일)가 alarmKitSound로 소리를 고르고, 진동만의 소리는
+#    완전 무음 30초 파일이다. 0.5초 무음(silent_short.wav)은 화면이 꺼진 폰에서 진동이 안 왔고, Expo 경로는 맥·워치가 가져갔다.
+printf "  진동만 AlarmKit 소리가 silent_30s.wav(예약 두 함수가 alarmKitSound 사용) ... "
+_RT="$ROOT/src/utils/alarmkitRoute.ts"
+if ! grep -q "silent_30s.wav" "$_RT" 2>/dev/null; then fail "alarmkitRoute.ts에 진동만용 silent_30s.wav 없음"
+elif [ "$(awk '/export function scheduleAlarmKit(Date|Weekly)\(/,/^}/' "$_AK" | grep -c "alarmKitSound(")" -lt 2 ]; then fail "scheduleAlarmKitDate/Weekly가 alarmKitSound로 소리를 고르지 않음 — 진동만 알람이 기본음으로 울림"
+elif ! grep -q '"./assets/silent_30s.wav"' "$ROOT/app.json"; then fail "app.json expo-notifications sounds에 silent_30s.wav 없음 — 번들에 안 들어감"
+else ok ""; fi
+
+# ⑦ 요일 반복 AlarmKit의 요일 변환(2026-11-28) — JS는 "monday"…를 넘기는데 Locale.Weekday(rawValue:)는 이 이름을
+#    못 읽어(nil) 요일이 비고 예약을 조용히 건너뛰었다 → iOS 26+ 요일 반복 알람(1.6.4 소리 알람 포함)이 안 울림.
+#    Swift는 이름→요일 표를 직접 써야 한다(rawValue 금지).
+printf "  AlarmKit 요일 변환이 rawValue가 아니라 이름 표인지 ... "
+_AKS="$ROOT/modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift"
+if grep -vE '^\s*//' "$_AKS" | grep -q "Locale.Weekday(rawValue"; then fail "Locale.Weekday(rawValue:) 사용 — \"monday\"를 못 읽어 요일 반복 알람이 예약되지 않음"
+elif ! grep -q '"monday": .monday' "$_AKS"; then fail "Swift에 요일 이름 표(\"monday\": .monday …) 없음"
+else ok ""; fi
 
 # ── 근무표 공유(1.6.0, 2026-11-22) — 받은 근무표는 보기만, 알람 예약 경로에 절대 들어가지 않는다 ──
 # ① 알람 예약·위젯 파일은 공유 모듈·받은 목록을 모른다(import·저장 키 둘 다). 들어가면 남의 근무로 내 알람이 울린다.
@@ -958,7 +987,7 @@ done
 [ -z "$_OV" ] && ok "" || fail "앱 이름이 아님 —$_OV"
 
 # ⑩ 어느 앱 알람인지(1.6.2, 세이람 1.2.3과 같은 모양) — 울림 화면(JS·커버)에 앱 아이콘+이름, 울리는 중 상시 알림 제목에 앱 이름.
-#    앱 이름은 NativeStrings(appName) ← widgetSync.saveNativeStrings 경로. 알림 본문은 {time}으로 시작해야 하므로 제목만 바꾼다.
+#    앱 이름은 NativeStrings(appName) ← widgetSync.saveNativeStrings 경로. 알림 본문은 {time}으로 시작하는 표시 규칙이라 제목만 바꾼다.
 printf "  1.6.2: 울림 화면·상시 알림에 앱 이름 ... "
 _AN=""
 grep -q "t('교대알람')" "$ROOT/src/components/AlarmRinging.tsx" || _AN="$_AN JS울림화면"
@@ -1087,7 +1116,8 @@ awk '/private fun scheduleSnooze/,/^    }$/' "$_AS" | grep -q 'putExtra("fireAt"
 grep -q 'getBooleanExtra("isSnooze"' "$NATIVE_DIR/AlarmReceiver.kt" || _SC="$_SC 스누즈울릴때기록안지움"
 [ "$(grep -c 'putExtra("fireAt"' "$NATIVE_DIR/AlarmReceiver.kt")" -ge 2 ] || _SC="$_SC 수신기가발화시각안넘김(울림·보조)"
 grep -q "fun consumeLastSnoozed" "$NATIVE_DIR/AlarmModule.kt" || _SC="$_SC consumeLastSnoozed없음"
-grep -A2 "consumeLastSnoozed()" "$ROOT/src/hooks/useAlarmNotifications.ts" | grep -q "cancelExpoGroupReps(" || _SC="$_SC 시작때스누즈보조알림안지움"
+# 12-09 WARN-A·B: 뒷정리는 cancelStopReps(덮어쓰인 울림 포함·이번 회차만 → cancelExpoGroupReps)를 거친다
+grep -A2 "consumeLastSnoozed()" "$ROOT/src/hooks/useAlarmNotifications.ts" | grep -qE "cancelExpoGroupReps\(|cancelStopReps\(" || _SC="$_SC 시작때스누즈보조알림안지움"
 grep -q "keepOnceForSnooze(" "$ROOT/src/hooks/useAlarms.ts" || _SC="$_SC 한번알람자동끄기가스누즈무시"
 awk '/q.clearTestAlarms != null/,/return;/' "$ROOT/app/index.tsx" | grep -q "cancelSnooze(" || _SC="$_SC clearTestAlarms가스누즈안지움"
 grep -q "매 rescheduleAll이 지우는 대상" "$_AS" && _SC="$_SC AlarmService옛주석"
@@ -1129,6 +1159,284 @@ grep -q "handleResponseOnce" "$_UAN" || _IS="$_IS 알림응답중복처리방지
 awk '/export async function cancelAllExceptSnooze/,/^}$/' "$_SZF" | grep -q "Platform.OS !== 'ios' ||" && _IS="$_IS iOS기록없으면전체취소"
 awk '/export async function cancelAllExceptSnooze/,/^}$/' "$_SZF" | awk '/getAllScheduledNotificationsAsync/{a=NR} /loadIosSnoozes/{b=NR} END{exit !(a && b && a<b)}' || _IS="$_IS 목록보다기록을먼저읽음"
 [ -z "$_IS" ] && ok "" || fail "iOS 다시 울림 —$_IS"
+
+# ⑥ 고친버그 56번(사진첩 103d530) — Android 12~13에서 켜는 도중 화면이 꺼지면 스플래시가 안 걷힘.
+#    expo-splash-screen 패치 + 미리 빌드된 모듈이라 Android buildFromSource 지정 + postinstall patch-package.
+printf "  고친버그 56 Android 스플래시 안 걷힘 패치 ... "
+_SP=""
+ls "$ROOT"/patches/expo-splash-screen+*.patch >/dev/null 2>&1 || _SP="$_SP 패치파일없음"
+grep -q "removeLeftoverSplashView" "$ROOT"/patches/expo-splash-screen+*.patch 2>/dev/null || _SP="$_SP 패치에남은스플래시떼기없음"
+node -e 'const p=require(process.argv[1]);const b=(((p.expo||{}).autolinking||{}).android||{}).buildFromSource||[];process.exit(b.includes("expo-splash-screen")?0:1)' "$ROOT/package.json" || _SP="$_SP buildFromSource없음"
+node -e 'const p=require(process.argv[1]);process.exit(/patch-package/.test((p.scripts||{}).postinstall||"")?0:1)' "$ROOT/package.json" || _SP="$_SP postinstall없음"
+[ -z "$_SP" ] && ok "" || fail "스플래시 패치 —$_SP"
+
+# ⑦ 1.6.6 iOS '한 번' 알람이 울린 날 켜짐으로 남던 문제 — AlarmKit은 시스템이 울리고 끄므로 앱이 모른다.
+#    앱 시작·포그라운드 복귀 때 판정(순수 함수 firedOnceAlarmIds, logic-tests/once-fired.test.js)으로 끈다.
+#    iOS만(Android는 네이티브 끄기 뒷정리 afterNativeStop이 이미 끈다), 판정에 AlarmKit 목록(울리는 중·카운트다운이면 그대로)과
+#    스누즈 기록을 넣고, 끄기는 한 번의 save + rescheduleAll(취소 단일 진입점)로.
+printf "  1.6.6 iOS 한 번 알람: 울린 뒤 꺼짐(울림 중·스누즈 제외, iOS만) ... "
+_OF=""; _UA="$ROOT/src/hooks/useAlarms.ts"
+grep -q "export function firedOnceAlarmIds" "$ROOT/src/utils/snoozeCheck.ts" || _OF="$_OF 순수함수없음"
+grep -q "firedOnceAlarmIds(" "$_UA" || _OF="$_OF useAlarms가안부름"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "Platform.OS !== 'ios'" || _OF="$_OF iOS전용아님"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -qE "listAlarmKit(OrNull)?\(\)" || _OF="$_OF AlarmKit상태안봄"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "getPendingSnoozes()" || _OF="$_OF 스누즈안봄"
+awk '/const retireFiredOnceIos/,/^  }, \[/' "$_UA" | grep -q "rescheduleAll(" || _OF="$_OF 끈뒤재예약안함"
+grep -q "AppState.addEventListener" "$_UA" || _OF="$_OF 포그라운드복귀때안봄"
+[ -z "$_OF" ] && ok "" || fail "iOS 한 번 알람 꺼짐 —$_OF"
+
+# ⑧ 고친버그 47(1.6.6, 세이람 1.2.7 AlarmService gapEnd·isStaleRing·quiet 이식) — 울리는 중 알림 [알람 끄기]를 +1분 보조 울림 순간에
+#    누르면 누른 자리가 알림 본문이 되어 울림 화면이 열리고 알람이 계속 울렸다. 교대알람은 네이티브가 끌 때까지 이어 울려 슬롯 사이 틈(gap)이
+#    없으므로 세이람의 gapEnd 대신 "같은 울림의 보조 슬롯은 서비스 알림을 다시 올리지 않는다"로 같은 효과를 낸다.
+#    (a) 늦은 울림 거르기: 끈 뒤 늦게 도착한 같은 알람의 울림(발화 인텐트 triggerAt ≤ 끈 시각)은 버린다 — 반복 알람은 게이트가 안 막는다.
+#    (b) 틈 유지·제자리: 폰을 쓰는 중(화면 켜짐·잠금 풀림) 같은 울림의 보조 슬롯은 9001을 다시 올리지 않고(startForeground 전 return),
+#        Expo 보조 알림도 알림 줄에 올리지 않는다(showRepNotification). 화면 꺼짐·잠금이면 예전처럼 다시 알림(전체 화면·워치).
+#    (c) 끄기는 stopSelf(startId) — 끄는 사이 줄에 들어온 울림 요청이 startForeground 전에 서비스가 끝나 앱이 죽지 않게.
+printf "  고친버그 47 Android 경계 끄기: 늦은 울림 거르기·보조 슬롯 제자리 ... "
+_RB=""; _ASV="$NATIVE_DIR/AlarmService.kt"; _ARC="$NATIVE_DIR/AlarmReceiver.kt"; _ASC="$NATIVE_DIR/AlarmScheduling.kt"; _AMD="$NATIVE_DIR/AlarmModule.kt"
+grep -q "fun isStaleRing(" "$_ASV" || _RB="$_RB isStaleRing없음"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/isStaleRing\(/{a=NR} /startRinging\(soundOn/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RB="$_RB 울리기전에늦은울림안거름"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "markStopped(" || _RB="$_RB 끄기가끈시각안적음"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "markStopped(" || _RB="$_RB 스누즈가끈시각안적음"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "stopSelf(startId)" || _RB="$_RB 끄기가stopSelf(startId)아님"
+awk '/fun isPhoneInUse/,/^        }$/' "$_ASV" | grep -q "isKeyguardLocked" || _RB="$_RB 폰사용판정에잠금없음"
+awk '/fun isPhoneInUse/,/^        }$/' "$_ASV" | grep -q "isInteractive" || _RB="$_RB 폰사용판정에화면없음"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/if \(quietRep\)/{if(!a)a=NR} /startForeground\(NOTIFICATION_ID/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RB="$_RB 보조슬롯이9001을다시올림"
+grep -q 'putExtra("isRep", isRep)' "$_ARC" || _RB="$_RB 보조여부를서비스에안넘김"
+[ "$(grep -c 'putExtra("triggerAt"' "$_ARC")" -ge 2 ] || _RB="$_RB 수신기가발화시각안실음"
+grep -q '"triggerAt"' "$_ASC" || _RB="$_RB 본예약에발화시각없음"
+grep -q "fun isRingingInUse(" "$_AMD" || _RB="$_RB JS용사용중판정없음"
+awk '/setNotificationHandler/,/^}\);/' "$ROOT/src/utils/notifications/index.ts" | grep -q "showRepNotification(" || _RB="$_RB Expo보조알림을그대로올림"
+grep -q "export function showRepNotification" "$ROOT/src/utils/alarmResponse.ts" || _RB="$_RB 순수판정없음"
+[ -z "$_RB" ] && ok "" || fail "고친버그 47 경계 끄기 —$_RB"
+
+# ⑨ 고친버그 23(사진첩 fcbe770 1.3.0) — iOS 위젯이 데이터 없을 때 빈 타임라인을 .never로 줘 다시 안 그렸다 → .after(15분).
+printf "  고친버그 23 iOS 위젯 빈 타임라인 다시 그리기 ... "
+_WG=""; _WSW="$ROOT/targets/widget/AlarmWidget.swift"
+awk '/guard let data = WidgetData.load\(\) else/,/return/' "$_WSW" | grep -q "policy: .never" && _WG="$_WG 빈타임라인이never"
+awk '/guard let data = WidgetData.load\(\) else/,/return/' "$_WSW" | grep -q "policy: .after(" || _WG="$_WG 빈타임라인after없음"
+grep -q "reloadAllTimelines()" "$ROOT/modules/alarmapp-widget/ios/AlarmappWidgetModule.swift" || _WG="$_WG 앱이쓸때다시그리기없음"
+[ -z "$_WG" ] && ok "" || fail "고친버그 23 위젯 —$_WG"
+
+# ⑩ 12-09 디자인 대조 WARN — iOS 접근성 큰 글자에서 알람 탭 큰 시계가 "15:…"로 잘렸다(시스템 배율이 52pt에 그대로 곱해짐).
+#    시계·초 글자는 시스템 배율을 1.3배까지만 받는다(공용 배너와 같은 상한).
+printf "  큰 글자에서 시계 잘림 막기(maxFontSizeMultiplier) ... "
+_CK=$(grep -c "maxFontSizeMultiplier={1.3}" "$ROOT/src/components/Home/ClockHeader.tsx" 2>/dev/null)
+[ "${_CK:-0}" -ge 2 ] && ok "" || fail "ClockHeader 시계·초에 maxFontSizeMultiplier={1.3} 없음(${_CK:-0}곳) — 접근성 큰 글자에서 시계가 잘린다"
+
+# ⑪ 12-09 출시 전 검사반 W1 — 고친버그 47의 실제 상황(앱이 뒤에 있음)엔 JS handleNotification이 안 불려(expo-notifications는 앱이
+#    RESUMED일 때만 부름) Expo +1/+2분 보조 알림이 그대로 올라와 [알람 끄기] 줄을 밀었다. 사용자 결정(12-09 "폰 쓰는 중에만 막기"):
+#    네이티브 메인이 울리는 중이고 폰을 쓰는 중이면 그 보조 알림을 울리기 몇 초 전에 네이티브에서 취소한다.
+#    화면 꺼짐·잠금이면 그대로 두고(워치 재진동·예비), 메인이 죽었으면 판단할 프로세스가 없으니 예비 알림은 그대로 울린다.
+#    (a) 취소는 보조 지킴이(expoRepGuard) 한 곳에서만, 그 안에서 울리는 중·폰 사용 중을 확인한 뒤에만
+#    (b) 울림이 끝나는 모든 길(onRingingEnded)에서 지킴이를 거둔다 (c) 식별자는 core.ts 보조 알림 규칙(grp_{시}_{분}_rep{i})과 같게
+printf "  W1 폰 사용 중 Expo 보조 알림 네이티브 취소(메인 살아 있을 때만) ... "
+_EG=""; _ASV="$NATIVE_DIR/AlarmService.kt"
+grep -q "fun scheduleExpoRepGuard(" "$_ASV" || _EG="$_EG 지킴이없음"
+[ "$(grep -c 'NotificationsService.removeScheduledNotifications' "$_ASV")" = "1" ] || _EG="$_EG 취소가한곳아님"
+_EGB=$(awk '/private fun runExpoRepGuard/,/^    }$/' "$_ASV")
+echo "$_EGB" | grep -q "NotificationsService.removeScheduledNotifications" || _EG="$_EG 취소가지킴이밖"
+echo "$_EGB" | grep -q "isPhoneInUse(" || _EG="$_EG 폰사용판정없이취소"
+echo "$_EGB" | grep -q "currentRinging" || _EG="$_EG 울림중판정없이취소"
+awk '/override fun onStartCommand/,/^    }$/' "$_ASV" | awk '/startRinging\(soundOn/{a=NR} /scheduleExpoRepGuard\(/{b=NR} END{exit !(a && b && a<b)}' || _EG="$_EG 울림시작에지킴이안검"
+awk '/private fun onRingingEnded/,/^    }$/' "$_ASV" | grep -q "cancelExpoRepGuard()" || _EG="$_EG 울림끝에지킴이안거둠"
+grep -q 'idBase}_rep${i + 1}' "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG core식별자바뀜"
+# (d) 12-09 남은 한계 고침 — 본문 시각(HH:MM)이 아니라 실제 예약 정보(울림 triggerAt·baseAlarmId ↔ 보조의 예약 시각·repIndex·alarmIds)로 찾는다.
+#     하루 근무 변경·야간 퇴근(다음 날)·같은 분 다른 묶음에서 맞는 칸만. 판정은 repGuard.expoRepBelongsToRing(JS, logic-tests rep-guard)과
+#     AlarmService.expoRepMatchesRing(Kotlin)이 같은 규칙. 보조 계획·칸은 core.ts가 repGuard(groupRepPlan·repSlots)로 만든다.
+_SGB=$(awk '/private fun scheduleExpoRepGuard/,/^    }$/' "$_ASV")
+echo "$_SGB$_EGB" | grep -qE 'TIME_HEAD_RE|fireAtOf\(' && _EG="$_EG 본문시각으로찾음"
+echo "$_SGB" | grep -q "triggerAt" || _EG="$_EG 울림예약시각안씀"
+echo "$_EGB" | grep -q "expoRepMatchesRing(" || _EG="$_EG 칸판정함수안씀"
+_MR=$(awk '/fun expoRepMatchesRing\(/,/^        }$/' "$_ASV")
+for _k in 'startsWith("grp_")' 'endsWith("_rep$repIndex")' 'baseAlarmId in alarmIds' 'EXPO_REP_INTERVAL_MS' 'REP_MATCH_TOLERANCE_MS'; do
+  echo "$_MR" | grep -qF "$_k" || _EG="$_EG Kotlin판정에[$_k]없음"
+done
+_RG="$ROOT/src/utils/repGuard.ts"
+grep -q "ANDROID_REP_INTERVAL_MS = 60_000" "$_RG" && grep -q "EXPO_REP_INTERVAL_MS = 60_000L" "$_ASV" || _EG="$_EG 간격어긋남"
+grep -q "REP_MATCH_TOLERANCE_MS = 1_000" "$_RG" && grep -q "REP_MATCH_TOLERANCE_MS = 1_000L" "$_ASV" || _EG="$_EG 오차어긋남"
+awk '/export async function scheduleGroupReps/,/^}$/' "$ROOT/src/utils/notifications/core.ts" | grep -q "groupRepPlan(" || _EG="$_EG core가계획함수안씀"
+awk '/export async function scheduleRepSeries/,/^}$/' "$ROOT/src/utils/notifications/core.ts" | grep -q "repSlots(" || _EG="$_EG core가칸함수안씀"
+grep -q "alarmIds:" "$ROOT/src/utils/notifications/core.ts" || _EG="$_EG 보조data에alarmIds없음"
+grep -q "ANDROID_REP_COUNT      = 2" "$ROOT/src/constants/index.ts" && grep -q "EXPO_REP_COUNT = 2" "$_ASV" || _EG="$_EG 보조개수어긋남"
+[ -z "$_EG" ] && ok "" || fail "W1 Expo 보조 알림 —$_EG"
+
+# ⑪-2 12-09 하루 근무 변경 날 울림 문구(사용자 결정 "1.6.6에 고침") — 네이티브 울림 알림(9001)·보조 알림 본문이 원래 시각으로 떴다.
+#    원인: 끄기 뒷정리가 본문 맨 앞 HH:MM으로 묶음 키(grp_시_분)를 만들어 본문을 원래 시각으로 묶어 둬야 했다.
+#    (a) 본문에서 묶음 키를 만드는 코드가 없다(groupKeyFromBody·본문 정규식) — 키는 울린 알람 id로(repGroupKeyForRing)
+#    (b) 끄기·스누즈 뒷정리(alarmStopped·alarmSnoozed·consumeLast*·인앱 끄기/스누즈)가 cancelExpoGroupReps에 본문을 넘기지 않는다
+#    (c) 날짜 예약의 네이티브 본문·Expo 본문·보조 본문이 그날 실제 시각(ringTimeOn/ringBody, 보조는 plan.next)으로
+printf "  하루 근무 변경 날 울림 문구 = 바꾼 시각(본문으로 묶음 키 안 만듦) ... "
+_RB=""; _UANF="$ROOT/src/hooks/useAlarmNotifications.ts"; _CORE="$ROOT/src/utils/notifications/core.ts"
+grep -rn "groupKeyFromBody" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB groupKeyFromBody남음"
+grep -rnE "match\(/\^\(\\\\d\{2\}\):\(\\\\d\{2\}\)/\)" "$ROOT/src" >/dev/null 2>&1 && _RB="$_RB 본문시각정규식남음"
+grep -qE "export async function cancelExpoGroupReps\(groupKey" "$ROOT/src/utils/notifications/index.ts" || _RB="$_RB cancelExpoGroupReps가본문받음"
+grep -nE "cancelExpoGroupReps\([^)]*body" "$_UANF" >/dev/null && _RB="$_RB 뒷정리가본문넘김"
+grep -qE "repGroupKeyForRing\(|repGroupKeysForStop\(" "$_UANF" || _RB="$_RB 뒷정리가알람id로키안찾음"
+grep -q "export function repGroupKeyForRing" "$ROOT/src/utils/repGuard.ts" || _RB="$_RB repGroupKeyForRing없음"
+_DL=$(awk '/^export async function scheduleAlarmTriggers/,/^}$/' "$_CORE")
+echo "$_DL" | grep -q "ringBody(ringTimeOn(" || _RB="$_RB 날짜예약본문이그날시각아님"
+echo "$_DL" | grep -E "scheduleNative\(mainNativeId" | grep -q "dayBody" || _RB="$_RB 네이티브본문이원래시각"
+awk '/^export async function scheduleGroupReps/,/^}$/' "$_CORE" | grep -q "ringBody(.*next" || _RB="$_RB 보조본문이원래시각"
+grep -q "cancelExpoGroupReps가 이걸 파싱" "$NATIVE_DIR/AlarmService.kt" && _RB="$_RB AlarmService옛주석"
+[ -z "$_RB" ] && ok "" || fail "하루 근무 변경 울림 문구 —$_RB"
+
+# ⑪-3 12-09 verify-fix WARN-A·B — 끄기 뒷정리가 덮어쓰인 울림·이번 회차만
+#    A: AlarmService가 울리는 중 새 울림으로 currentRinging을 덮어쓰면, 끌 때 덮어쓰인 알람의 묶음 보조(grp)가 남아 1~2분 뒤 울렸다
+#       (같은 분 일반+로테이션). 덮어쓴 울림을 기록(overriddenRings)해 끌 때 네이티브 보조·끈 기록을 함께 처리하고,
+#       JS엔 baseAlarmIds로 함께 넘겨 repGroupKeysForStop이 그 전부의 묶음을 지운다.
+#    B: 앱이 꺼진 채 끈 뒤 3분 안에 열면 consumeLastStopped 취소가 시작 재예약 뒤에 돌아 다음 회차 보조를 지웠다
+#       → 취소를 이번 회차(repCancelDueBy) 칸으로만(cancelRepSeries의 dueBy — 단일 진입점 유지).
+printf "  WARN-A·B 끄기 뒷정리(덮어쓰인 울림·이번 회차만) ... "
+_OV=""; _AMD="$NATIVE_DIR/AlarmModule.kt"
+grep -q "overriddenRings" "$_ASV" || _OV="$_OV 덮어쓴울림기록없음"
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "overriddenRings" || _OV="$_OV 끄기가덮어쓴울림안지움"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -q "overriddenRings" || _OV="$_OV 스누즈가덮어쓴울림안지움"
+awk '/private fun notifyStopped/,/^    }$/' "$_ASV" | grep -q '"baseAlarmIds"' || _OV="$_OV 끄기기록에id목록없음"
+awk '/private fun emitSnoozed/,/^    }$/' "$_ASV" | grep -q '"baseAlarmIds"' || _OV="$_OV 스누즈이벤트에id목록없음"
+awk '/fun consumeLastStopped/,/^    }$/' "$_AMD" | grep -q '"baseAlarmIds"' || _OV="$_OV consumeLastStopped목록없음"
+awk '/fun consumeLastStopped/,/^    }$/' "$_AMD" | grep -q 'putDouble("at"' || _OV="$_OV consumeLastStopped시각없음"
+awk '/fun consumeLastSnoozed/,/^    }$/' "$_AMD" | grep -q 'putDouble("at"' || _OV="$_OV consumeLastSnoozed시각없음"
+grep -q "repGroupKeysForStop(" "$_UANF" || _OV="$_OV 뒷정리가목록으로키안찾음"
+grep -q "stopRingIds(" "$_UANF" || _OV="$_OV 뒷정리가id목록안읽음"
+grep -q "repCancelDueBy(" "$_UANF" || _OV="$_OV 이번회차한정없음"
+grep -qE "export async function cancelRepSeries\(idBase: string, dueBy" "$_CORE" || _OV="$_OV cancelRepSeries에dueBy없음"
+awk '/^export async function cancelRepSeries/,/^}$/' "$_CORE" | grep -q "repSlotsToCancel(" || _OV="$_OV dueBy판정이repGuard아님"
+# 32 기기 시험(12-09)에서 찾음: 알림 [끄기] PendingIntent가 FLAG_IMMUTABLE만이라 처음 울린 알람의 alarmId가 굳어, 덮어쓴 지금 울림의
+#   네이티브 +1/+2분 보조가 안 지워져 1분 뒤 다시 울렸다 → 끄기·스누즈는 지금 울림(currentRinging)의 alarmId로도 cancelReps, 버튼 인텐트는 UPDATE_CURRENT
+awk '/ACTION_STOP -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -qE "cancelReps\((currentRinging|cur)[?!]*\.alarmId|ringIds" || _OV="$_OV 끄기가지금울림네이티브보조안지움"
+awk '/ACTION_SNOOZE -> \{/,/return START_NOT_STICKY/' "$_ASV" | grep -qE "cancelReps\((currentRinging|cur)[?!]*\.alarmId|ringIds" || _OV="$_OV 스누즈가지금울림네이티브보조안지움"
+[ "$(awk '/private fun buildNotification/,/val openPi/' "$_ASV" | grep -c 'FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT')" -ge 2 ] || _OV="$_OV 끄기버튼인텐트가처음id로굳음"
+[ -z "$_OV" ] && ok "" || fail "끄기 뒷정리 —$_OV"
+
+# ⑫ 12-09 검사반 W2·W3 — 늦은 울림 거르기 보강
+#    W2: 끈 기록은 짧게(3분)만 쓴다. 시계를 뒤로 돌려 끈 시각보다 지금이 앞이면 기록을 무시한다(정상 울림을 버리지 않게).
+#    W3: 늦은 울림을 버릴 때 다른 알람이 울리는 중이면 START_STICKY를 돌려 울림 서비스의 재시작 설정을 바꾸지 않는다.
+printf "  W2·W3 늦은 울림 거르기(끈 기록 3분·시계 뒤로·울리는 중 STICKY) ... "
+_SR=""
+grep -q "STOPPED_VALID_MS = 3 \* 60_000L" "$_ASV" || _SR="$_SR 끈기록유효3분없음"
+awk '/fun isStaleRing\(/,/^        }$/' "$_ASV" | grep -q "STOPPED_VALID_MS" || _SR="$_SR 판정이유효시간안봄"
+awk '/fun isStaleRing\(/,/^        }$/' "$_ASV" | grep -q "nowMs < at" || _SR="$_SR 시계뒤로안봄"
+awk '/stale ring dropped/,/return START_/' "$_ASV" | grep -q "if (cur == null) START_NOT_STICKY else START_STICKY" || _SR="$_SR 울리는중NOT_STICKY"
+[ -z "$_SR" ] && ok "" || fail "W2·W3 늦은 울림 —$_SR"
+
+# ⑬ 12-09 검사반 W4 — iOS AlarmKit 목록 오류를 빈 목록과 구분(한 번 알람 끄기 판정은 오류면 건너뜀)
+printf "  W4 AlarmKit 목록 오류 시 한 번 알람 안 끔 ... "
+_AK=""; _AKF="$ROOT/src/utils/notifications/alarmkit.ts"
+grep -q "export function listAlarmKitOrNull" "$_AKF" || _AK="$_AK 오류구분함수없음"
+awk '/export function listAlarmKitOrNull/,/^}/' "$_AKF" | grep -q "catch(() => null)" || _AK="$_AK 오류가null아님"
+[ "$(grep -c 'listAlarmKitOrNull()' "$ROOT/src/hooks/useAlarms.ts")" -ge 2 ] || _AK="$_AK 한번알람판정이옛함수"
+grep -q "entries === null" "$ROOT/src/utils/snoozeCheck.ts" || _AK="$_AK 판정이null안봄"
+[ -z "$_AK" ] && ok "" || fail "W4 AlarmKit 목록 오류 —$_AK"
+
+# ⑭ 12-09 iOS AlarmKit ① — 울리는 요일 반복 알람이 앱을 열면 꺼지고 다음 주로 넘어갔다. 포그라운드 재예약이 같은 UUID로
+#    scheduleAlarmKitWeekly를 다시 부르고, Swift schedule()이 먼저 cancel(id:)해 울림이 끊겼다. 재예약 뒤에도 남는 예약
+#    (cancelAll keep — 울리는 중·다시 울림 대기)은 다시 걸지 않고, 바뀐 설정은 울림이 끝난 뒤 재예약으로 반영한다.
+#    Swift도 이중 안전장치 — 예약됨이 아닌 같은 UUID는 cancel하지 않는다.
+printf "  ① AlarmKit 울리는 요일 알람을 재예약이 끄지 않음 ... "
+_RS=""; _AKF="$ROOT/src/utils/notifications/alarmkit.ts"; _CORE="$ROOT/src/utils/notifications/core.ts"; _IDX="$ROOT/src/utils/notifications/index.ts"
+_AKS="$ROOT/modules/alarmapp-alarmkit/ios/AlarmappAlarmKitModule.swift"
+grep -q "export function alarmKitSurvivorIds" "$ROOT/src/utils/snoozeCheck.ts" || _RS="$_RS 순수함수없음"
+awk '/export async function rescheduleAll/,/^}/' "$_IDX" | grep -q "setAlarmKitBusy(alarmKitSurvivorIds(" || _RS="$_RS 재예약이남는예약안넘김"
+awk '/rm === .wdcustom. && alarm.days.length > 0/,/scheduleAlarmKitWeekly\(/' "$_CORE" | awk '/isAlarmKitBusy\(/{a=NR} /scheduleAlarmKitWeekly\(/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RS="$_RS 요일예약전에안봄"
+grep -q "consumeAlarmKitDeferred()" "$ROOT/src/hooks/useAlarmNotifications.ts" || _RS="$_RS 미룬반영없음"
+awk '/static func schedule\(/,/^  }$/' "$_AKS" | awk '/state != .scheduled/{a=NR} /cancel\(id: uuid\)/{if(!b)b=NR} END{exit !(a && b && a<b)}' || _RS="$_RS Swift안전장치없음"
+[ -z "$_RS" ] && ok "" || fail "① AlarmKit 울림 재예약 —$_RS"
+
+# ⑮ 12-09 iOS AlarmKit ② — 울리는 중 앱을 열면 시스템 알람 배너가 사라져 끌 길이 없었다(알람-맨앞.md 위반).
+#    앱이 앞에 올 때·앞에 있는 동안 울림이 시작될 때 AlarmKit에 alerting이 있으면 기존 울림 화면(AlarmRinging)을 띄워
+#    [끄기]=AlarmKit stop, [5분 후 다시]=AlarmKit countdown. 새 화면을 만들지 않고 같은 컴포넌트를 쓴다.
+printf "  ② AlarmKit 울리는 중 앱 안 울림 화면(끄기·5분 후 다시) ... "
+_RG=""; _UAN="$ROOT/src/hooks/useAlarmNotifications.ts"
+grep -q "export function alarmKitAlerting" "$ROOT/src/utils/snoozeCheck.ts" || _RG="$_RG 판정함수없음"
+grep -q 'AsyncFunction("stopAlerting")' "$_AKS" && grep -q "AlarmManager.shared.stop(id:" "$_AKS" || _RG="$_RG Swift끄기없음"
+grep -q 'AsyncFunction("snoozeAlerting")' "$_AKS" && grep -q "AlarmManager.shared.countdown(id:" "$_AKS" || _RG="$_RG Swift다시울림없음"
+grep -q 'Events("onAlarmsUpdated")' "$_AKS" && grep -q "alarmUpdates" "$_AKS" || _RG="$_RG 앞에있을때울림시작모름"
+grep -vE '^\s*//' "$_AKF" | grep -E "native[!?]?\.(stopAlerting|snoozeAlerting)\(" | grep -vq "serial(" && _RG="$_RG 직렬큐안거침"
+grep -q "alarmKitAlerting(" "$_UAN" && grep -q "source: 'alarmkit'" "$_UAN" || _RG="$_RG 울림화면안띄움"
+grep -qE "stopAlarmKitAlerting[(,]" "$_UAN" && grep -qE "snoozeAlarmKitAlerting[(,]" "$_UAN" || _RG="$_RG 버튼이AlarmKit안부름"
+grep -q "ringing?.source === 'alarmkit'" "$ROOT/app/index.tsx" || _RG="$_RG iOS에서AlarmRinging안그림"
+grep -q "source === 'expo'" "$ROOT/src/components/AlarmRinging.tsx" || _RG="$_RG 울림화면이스스로재알림"
+[ -z "$_RG" ] && ok "" || fail "② AlarmKit 앱 안 울림 화면 —$_RG"
+
+# ⑯ 12-09 울리는 중 다른 RN 모달(알람 편집 안 소리·반복 방식·하루 근무 변경 팝업·공유 창 등)이 열려 있으면 iOS가
+#    울림 카드(AlarmRinging, Modal) present를 조용히 무시해 끌 곳이 없었다. 울림이 시작되면 열린 모달을 전부 닫고
+#    (편집 중 내용은 취소 — 알람 우선) Alert·공유 창은 네이티브로 닫은 뒤 카드를 띄우고, onShow가 안 오면 다시 띄운다.
+#    새 <Modal>을 추가하면 같은 파일에 useCloseOnRinging(열림, 닫기)를 그 수만큼 넣어야 이 체크가 통과한다.
+printf "  ③ 울릴 때 열린 모달 전부 닫고 울림 카드(새 모달도 목록에 들어가는지) ... "
+_MD=""
+for _f in $(grep -rlE "<Modal(\s+[A-Za-z]|\s*$)" "$ROOT/src" "$ROOT/app" --include=*.tsx); do
+  case "$_f" in */AlarmRinging.tsx) continue;; esac
+  _nm=$(grep -vE '^\s*(//|\{/\*|\*)' "$_f" | grep -cE "<Modal(\s+[A-Za-z]|\s*$)")
+  _nh=$(grep -vE '^\s*//' "$_f" | grep -c "useCloseOnRinging(")
+  [ "$_nm" -gt 0 ] && [ "$_nh" -lt "$_nm" ] && _MD="$_MD $(basename "$_f")(모달${_nm}·닫기${_nh})"
+done
+grep -q "export function closeModalsForRinging" "$ROOT/src/utils/ringingModals.ts" 2>/dev/null || _MD="$_MD 등록부없음"
+grep -q "registerRingingCloser(" "$ROOT/src/hooks/useCloseOnRinging.ts" 2>/dev/null || _MD="$_MD 훅이등록안함"
+grep -q "closeModalsForRinging()" "$ROOT/src/hooks/useRingCardGate.ts" 2>/dev/null || _MD="$_MD 울릴때안닫음"
+grep -q "dismissPresentedForRinging(" "$ROOT/src/hooks/useRingCardGate.ts" 2>/dev/null || _MD="$_MD Alert공유창안닫음"
+grep -q 'AsyncFunction("dismissPresented")' "$_AKS" && grep -q "runOnQueue(.main)" "$_AKS" || _MD="$_MD Swift닫기없음"
+grep -q "useRingCardGate(" "$ROOT/app/index.tsx" && grep -q "onShow={ringCard.onShow}" "$ROOT/app/index.tsx" || _MD="$_MD 카드가관문안거침"
+grep -q "onShow={onShow}" "$ROOT/src/components/AlarmRinging.tsx" || _MD="$_MD 카드onShow없음"
+[ -z "$_MD" ] && ok "" || fail "③ 울릴 때 모달 닫기 —$_MD"
+
+# ⑰ 12-09 verify-fix(b644736..e245ebe) WARN 3건 — 1.6.6에서 보완
+#  W-a: 앱 안 [끄기]·[5분 후 다시]가 실패하면 카드만 사라지고 계속 울렸다(Swift try?가 실패를 삼키고 JS는 개수를 안 봄).
+#       Swift는 실패를 기록하고 실제 처리 수만 돌려주고, JS는 요청보다 적으면 AlarmKit 목록을 다시 읽어 아직 울리면 카드를 다시 띄운다.
+#  W-b: 앱이 켜진 채 잠금 화면·워치에서 끄면 미룬 재예약이 다음 복귀까지 밀렸다 → AlarmKit 이벤트에서 울림이 다 끝났고 미룬 게 있을 때 한 번.
+#  W-c: 카드 재시도를 백그라운드에서 다 써 버리면 복귀 때 관문이 안 돎 → 포그라운드 복귀 때 횟수 초기화·다시 확인. 첫 check()에 .catch.
+printf "  ④ AlarmKit 끄기 실패 시 카드 복구·미룬 재예약·카드 재시도(WARN 3) ... "
+_W3=""; _UAN="$ROOT/src/hooks/useAlarmNotifications.ts"
+for _fn in stopAlerting snoozeAlerting; do
+  _blk=$(awk "/AsyncFunction\(\"$_fn\"\)/,/^    }\$/" "$_AKS")
+  echo "$_blk" | grep -q "try?" && _W3="$_W3 Swift${_fn}실패삼킴"
+  echo "$_blk" | grep -q "noteFailure(" || _W3="$_W3 Swift${_fn}실패기록없음"
+done
+for _fn in stopAlarmKitRing snoozeAlarmKitRing; do
+  _blk=$(awk "/const $_fn = async/,/^  };/" "$_UAN")
+  echo "$_blk" | grep -qE "const done = await (actWithRetry\()?(stop|snooze)AlarmKitAlerting[(,]" || _W3="$_W3 ${_fn}개수안받음"
+  echo "$_blk" | grep -q "recheckIfIncomplete(ids.length, done)" || _W3="$_W3 ${_fn}다시확인없음"
+done
+_blk=$(awk '/const recheckIfIncomplete = async/,/^  };/' "$_UAN")
+echo "$_blk" | grep -q "alarmKitActionIncomplete(" && echo "$_blk" | grep -q "akRecheckRef.current()" || _W3="$_W3 실패판정·다시읽기없음"
+grep -q "alarmKitSettled(" "$_UAN" || _W3="$_W3 울림끝판정없음"
+awk '/const runDeferredReschedule = async/,/^    };/' "$_UAN" > /tmp/.w3b.$$ 2>/dev/null
+grep -q "consumeAlarmKitDeferred()" /tmp/.w3b.$$ && grep -q "akDeferredBusyRef.current" /tmp/.w3b.$$ || _W3="$_W3 이벤트미룬재예약없음"
+# deferred를 재예약보다 먼저 소비해야 재예약이 낸 이벤트가 다시 재예약을 부르지 않는다
+awk '/consumeAlarmKitDeferred\(\)/{if(!a)a=NR} /rescheduleAll\(/{if(!b)b=NR} END{exit !(a && b && a<b)}' /tmp/.w3b.$$ || _W3="$_W3 미룬표시를먼저안지움"
+rm -f /tmp/.w3b.$$
+grep -qE "^    check\(\);" "$_UAN" && _W3="$_W3 첫check에catch없음"
+grep -q "AppState.addEventListener" "$ROOT/src/hooks/useRingCardGate.ts" && grep -q "tries = 0" "$ROOT/src/hooks/useRingCardGate.ts" || _W3="$_W3 카드재시도복귀초기화없음"
+[ -z "$_W3" ] && ok "" || fail "④ AlarmKit WARN 3 —$_W3"
+# 12-10 사용자 결정 "이번 판에 고침": 카드 [끄기]·[5분 후 다시]가 AlarmKit에서 실패하면 바로 안전망으로 떨어지지 말고 한 번 더 시도한다.
+printf "  ⑤ AlarmKit 끄기·미루기 실패 시 한 번 더 시도 ... "
+_W4=""
+_blk=$(awk '/const actWithRetry = async/,/^  };/' "$_UAN")
+echo "$_blk" | grep -q "alarmKitActionIncomplete(" || _W4="$_W4 재시도판정없음"
+for _fn in stopAlarmKitRing snoozeAlarmKitRing; do
+  awk "/const $_fn = async/,/^  };/" "$_UAN" | grep -qE "const done = await actWithRetry\((stop|snooze)AlarmKitAlerting, ids\)" || _W4="$_W4 ${_fn}재시도없음"
+done
+[ -z "$_W4" ] && ok "" || fail "⑤ AlarmKit 재시도 —$_W4"
+
+# ⑤ 12-10 사용자 "잠긴 상태에서 화면 아무 데나 건드리니 꺼져 — 밀어야 끄게" — 앱 안 울림 카드의 [끄기]는 밀어서만.
+#    잠금 화면 시스템 알림을 누르면(Face ID로 바로 풀림) 앱이 열리고 울림 카드가 뜬다 — 그 위로 이어진 손가락이 누르기 한 번짜리 [끄기]를 쳐서 꺼졌다.
+#    카드의 끄기는 SlideToStop(끝까지 80% 밀기, ringCard.slideStopDone 판정)만 — onPress로 끄는 단추를 다시 만들지 말 것.
+#    (잠금 화면 시스템 화면 자체는 iOS 26.1+가 '밀어서 끔'을 그린다 — 앱이 고를 수 없음, AlarmKit stopButton은 26.1부터 쓰이지 않음)
+printf "  ⑤ 울림 카드 [끄기]는 밀어서만(누르기로 안 꺼짐) ... "
+_SL=""; _AR="$ROOT/src/components/AlarmRinging.tsx"; _SS="$ROOT/src/components/SlideToStop.tsx"
+grep -qE "onPress=\{stop\}" "$_AR" && _SL="$_SL 카드에누르기끄기남음"
+grep -q "<SlideToStop" "$_AR" || _SL="$_SL 카드에밀기없음"
+[ -f "$_SS" ] || _SL="$_SL SlideToStop없음"
+grep -q "slideStopDone(" "$_SS" 2>/dev/null || _SL="$_SL 판정이ringCard아님"
+grep -q "onPanResponderTerminationRequest: () => false" "$_SS" 2>/dev/null || _SL="$_SL 스크롤이밀기를뺏음"
+grep -qE "onPress|onLongPress" "$_SS" 2>/dev/null && _SL="$_SL 밀기부품에누르기"
+grep -q '"밀어서 끄기"' "$ROOT/src/i18n/keys.json" || _SL="$_SL 문구키없음"
+# 12-10 사용자 "두 번 탭해도 안 꺼져" — 화면 읽기(VoiceOver·TalkBack)에선 밀기를 못 한다. 화면 읽기가 켜졌을 때만 닿기(두 번 탭이 보내는 터치)로 끈다
+#  (화면 읽기 중엔 한 번 닿기는 초점만 옮기므로 잘못 꺼질 일이 없다). activate 동작과 터치가 둘 다 와도 한 번만 끈다(doneRef).
+grep -q "isScreenReaderEnabled" "$_SS" && grep -q "screenReaderChanged" "$_SS" || _SL="$_SL 화면읽기감지없음"
+grep -qE "srRef.current \|\| slideStopDone\(" "$_SS" || _SL="$_SL 화면읽기터치로못끔"
+awk '/onAccessibilityAction=/' "$_SS" | grep -q "finish()" || _SL="$_SL 접근성끄기이중방지없음"
+[ -z "$_SL" ] && ok "" || fail "⑤ 밀어서 끄기 —$_SL"
 
 if $STATIC_ONLY; then
   echo ""

@@ -5,7 +5,8 @@ import * as Haptics from 'expo-haptics';
 import { Alarm, notifSoundFor, IOS_REP_INTERVAL_SEC } from '../constants';
 import { requestNotificationPermission, registerNotificationCategories, rescheduleAll, refreshRepsOnly, cancelExpoGroupReps, cancelRepSeries, dismissPresentedAlarm } from '../utils/notifications';
 import { notificationPermissionGranted, openNotificationSettings } from '../utils/alarmScreenNative';
-import { responseAction, groupKeyFromBody } from '../utils/alarmResponse';
+import { responseAction } from '../utils/alarmResponse';
+import { repGroupKeysForStop, repCancelDueBy, stopRingIds } from '../utils/repGuard';
 import { getAlarmDefaults } from './useAlarmDefaults';
 import { getDayOverridesCache } from '../utils/dayOverrideStore';
 import { todayStr, workDateOfFire } from '../utils';
@@ -14,16 +15,17 @@ import { getHolidayVersion } from '../constants/holidays';
 // 문구가 리스너 콜백 안에 있어 훅(useT)이 아니라 순수 번역 함수를 쓴다. 지역 변수 t와 겹치지 않게 tr로 가져온다
 import { t as tr } from '../i18n/translate';
 import { syncIosWidget } from '../utils/iosWidgetNative';
-import { requestAlarmKitIfNeeded, alarmKitEnv } from '../utils/notifications/alarmkit';
+import { requestAlarmKitIfNeeded, alarmKitEnv, listAlarmKitOrNull, stopAlarmKitAlerting, snoozeAlarmKitAlerting, onAlarmKitUpdated, consumeAlarmKitDeferred } from '../utils/notifications/alarmkit';
 import { cancelSnooze, scheduleIosSnooze } from '../utils/notifications/snooze';
-import { iosSnoozeId, iosSnoozeOrigin, iosSnoozeTargets, snoozeStillDue, type PendingSnooze } from '../utils/snoozeCheck';
+import { iosSnoozeId, iosSnoozeOrigin, iosSnoozeTargets, snoozeStillDue, alarmKitAlerting, alarmKitRingState, alarmKitActionIncomplete, alarmKitSettled, type PendingSnooze } from '../utils/snoozeCheck';
 
 const { AlarmModule } = NativeModules;
 
 // alarmId: Expo 경로면 알람 원본 id, 네이티브 경로면 합성 requestCode. baseAlarmId: 네이티브 경로에서
 // 함께 오는 알람 원본 id(구버전 예약분은 없음) — '한 번' 알람 자동 비활성화 등 알람 목록 조회에 쓴다.
 // workDate — 울림 카드에 보일 근무일(YYYY-MM-DD, 1.6.3). 네이티브가 예약 때 받은 값, Expo 갈래는 알람에서 거꾸로 계산, 없으면 울린 날
-export type RingingState = { title: string; body: string; alarmId?: number; baseAlarmId?: number; groupKey?: string; source?: 'native' | 'expo'; tone?: string; workDate?: string };
+// source 'alarmkit'(1.6.6 iOS): AlarmKit이 울리는 중 앱이 앞에 옴 — akIds는 끌 AlarmKit 예약 UUID, alarmIds는 그 알람 id들
+export type RingingState = { title: string; body: string; alarmId?: number; baseAlarmId?: number; groupKey?: string; source?: 'native' | 'expo' | 'alarmkit'; tone?: string; workDate?: string; akIds?: string[]; alarmIds?: number[] };
 
 // AlarmModule.getCurrentRinging() 결과 → 울림 화면 상태(포그라운드 복구·알림 본문 탭 공용)
 const nativeRingingState = (info: any): RingingState => ({
@@ -70,12 +72,31 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   // 네이티브 경로로 끈 알람의 후속 처리 — Expo +1/+2분 재알림 취소 + '한 번' 알람 자동 비활성화.
   // 인앱 팝업(stopRinging)과 네이티브 알림 버튼/커버 화면(alarmStopped 이벤트·consumeLastStopped)
   // 어느 경로로 꺼도 같은 뒷정리를 거치게 한곳에 모은다.
-  const afterNativeStop = async (body: string | undefined, baseAlarmId: number | undefined) => {
-    if (body) await cancelExpoGroupReps(body);
-    // 끈 알람의 지난 알림이 알림 줄에 쌓이지 않게(1.6.2) — 같은 시각 묶음·이 알람의 표시된 알림만 지운다
-    await dismissPresentedAlarm({ groupKey: groupKeyFromBody(body), alarmIds: baseAlarmId != null && baseAlarmId >= 0 ? [baseAlarmId] : [] });
-    if (baseAlarmId != null && baseAlarmId >= 0) {
-      const a = alarmsRef.current.find(x => x.id === baseAlarmId);
+  // 네이티브로 울린 알람들의 Expo 보조 알림 묶음 키 — 본문(HH:MM)이 아니라 알람 목록에서 찾는다(12-09).
+  // 본문은 하루 근무 변경 날 바꾼 시각이라 원래 시각 키(grp_{원래 시}_{원래 분})와 다를 수 있다. 앱이 막 열린 때(consumeLast*)는 목록 로드를 기다린다.
+  // ids: 지금 울림 + 그 울림 동안 덮어쓰인 울림들(네이티브 baseAlarmIds, verify-fix WARN-A) — 같은 분 일반+로테이션에서 로테이션이 덮어써도
+  // 일반 알람의 grp 보조를 지운다(repGroupKeysForStop).
+  const ringGroupKeys = async (ids: number[]) => {
+    if (!ids.length) return [];
+    await waitAlarmsLoaded();
+    return repGroupKeysForStop(alarmsRef.current, ids);
+  };
+  // 이번 회차 보조만 지운다(verify-fix WARN-B) — stoppedAt은 네이티브가 끈 시각(기록이 없으면 지금).
+  // 시작 재예약 뒤에 돌아도 방금 건 다음 회차 보조는 남는다(repCancelDueBy).
+  const cancelStopReps = async (ids: number[], stoppedAt?: number) => {
+    const keys = await ringGroupKeys(ids);
+    const due = repCancelDueBy(typeof stoppedAt === 'number' && stoppedAt > 0 ? stoppedAt : Date.now());
+    for (const k of keys) await cancelExpoGroupReps(k, due);
+    return keys;
+  };
+  const afterNativeStop = async (ids: number[], stoppedAt?: number) => {
+    const keys = await cancelStopReps(ids, stoppedAt);
+    // 끈 알람의 지난 알림이 알림 줄에 쌓이지 않게(1.6.2) — 같은 시각 묶음·이 알람들의 표시된 알림만 지운다
+    if (keys.length) for (const k of keys) await dismissPresentedAlarm({ groupKey: k, alarmIds: ids });
+    else await dismissPresentedAlarm({ groupKey: null, alarmIds: ids });
+    // '한 번' 알람 자동 비활성화 — 덮어쓰인 울림도 함께 꺼진 것이다(끄기 한 번으로 둘 다 멈췄다)
+    for (const id of ids) {
+      const a = alarmsRef.current.find(x => x.id === id);
       if (a?.rm === 'once' && a.active) await updateAlarmRef.current(a.id, { active: false });
     }
   };
@@ -144,6 +165,8 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
         if (key !== lastRescheduleKeyRef.current) {
           lastRescheduleKeyRef.current = key;
           await rescheduleAll(alarmsRef.current, getDayOverridesCache());
+          // 1.6.6(12-09): 울리는 중·다시 울림 대기라 건너뛴 AlarmKit 예약이 있었다 — 울림이 끝난 뒤 다음 복귀 때 한 번 더 돌아 바뀐 설정을 반영
+          if (consumeAlarmKitDeferred()) lastRescheduleKeyRef.current = null;
         }
         setTick(n => n + 1);
       }
@@ -303,17 +326,17 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     });
     // 네이티브 알림의 "끄기" 버튼(워치 포함)·커버 화면으로 끈 경우 — JS 팝업을 거치지 않아
     // Expo rep 취소가 빠졌던 경로. AlarmService.notifyStopped가 보내준다.
-    const stopped = DeviceEventEmitter.addListener('alarmStopped', async (e: { body?: string; baseAlarmId?: number }) => {
+    const stopped = DeviceEventEmitter.addListener('alarmStopped', async (e: { body?: string; baseAlarmId?: number; baseAlarmIds?: number[] }) => {
       lastRescheduleKeyRef.current = null;
       setRinging(prev => (prev?.source === 'native' ? null : prev));
-      await afterNativeStop(e.body, e.baseAlarmId);
+      await afterNativeStop(stopRingIds(e));
     });
     // "5분 후 다시"(1.6.3) — 커버 화면처럼 JS를 거치지 않은 스누즈도 Expo +1/+2분 보조 알림을 지우고 울림 모달을 닫는다.
     // 끄기 뒷정리(afterNativeStop)와 달리 '한 번' 알람을 끄지 않는다 — 끄면 스누즈 재알림이 비활성 게이트에 막힌다.
-    const snoozed = DeviceEventEmitter.addListener('alarmSnoozed', async (e: { body?: string }) => {
+    const snoozed = DeviceEventEmitter.addListener('alarmSnoozed', async (e: { body?: string; baseAlarmId?: number; baseAlarmIds?: number[] }) => {
       lastRescheduleKeyRef.current = null;
       setRinging(prev => (prev?.source === 'native' ? null : prev));
-      if (e.body) await cancelExpoGroupReps(e.body);
+      await cancelStopReps(stopRingIds(e));
     });
     return () => { sub.remove(); stopped.remove(); snoozed.remove(); };
   }, []);
@@ -333,12 +356,13 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
         // 기록을 읽어(한 번 읽으면 지워짐) 같은 뒷정리를 한다.
         if (AlarmModule?.consumeLastStopped) {
           const last = await AlarmModule.consumeLastStopped();
-          if (last) await afterNativeStop(last.body, last.baseAlarmId);
+          // 끈 시각(last.at)으로 이번 회차만 — 이 처리는 시작 재예약 뒤에 돌 수 있다(WARN-B)
+          if (last) await afterNativeStop(stopRingIds(last), last.at);
         }
         // 커버 화면 "5분 후 다시"도 앱이 죽어 있으면 alarmSnoozed를 못 받는다 — 마지막 스누즈 기록으로 Expo +1/+2분 보조 알림을 지운다(1.6.3)
         if (AlarmModule?.consumeLastSnoozed) {
           const lastSnz = await AlarmModule.consumeLastSnoozed();
-          if (lastSnz?.body) await cancelExpoGroupReps(lastSnz.body);
+          if (lastSnz) await cancelStopReps(stopRingIds(lastSnz), lastSnz.at);
         }
       }
     };
@@ -348,6 +372,103 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
     });
     return () => sub.remove();
   }, []);
+
+  // 1.6.6(12-09) iOS AlarmKit — 울리는 중 앱을 열면 시스템 알람 배너가 사라지고(홈으로 나가도 안 돌아옴) 앱 안에 끌 곳이 없었다(알람-맨앞.md).
+  // 앱이 앞에 올 때(시작·복귀)와 앞에 있는 동안 AlarmKit 상태가 바뀔 때(울림 시작·끝) 목록을 읽어, 울리는 중(alerting)이면
+  // 기존 울림 화면(AlarmRinging — Android와 같은 카드)을 띄운다. 밖(잠금 화면·워치·다이내믹 아일랜드)에서 끄면 화면도 닫는다.
+  // 방금 끈·미룬 예약은 잠깐(AK_HANDLED_MS) 다시 띄우지 않는다 — 버튼을 누른 순간 이미 읽고 있던 목록이 화면을 되살리지 않게.
+  const akHandledRef = useRef<{ ids: Set<string>; at: number }>({ ids: new Set(), at: 0 });
+  // W-a(12-09 검사반): [끄기]·[5분 후 다시]가 실패했을 때 버튼 쪽에서 목록을 한 번 다시 읽는 통로(아래 effect의 check)
+  const akRecheckRef = useRef<() => Promise<void>>(async () => {});
+  // W-b: 이벤트에서 미룬 재예약을 돌리는 중인지 — 재예약이 다시 AlarmKit 이벤트를 내므로 겹쳐 들어오지 않게
+  const akDeferredBusyRef = useRef(false);
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const AK_HANDLED_MS = 3000;
+    // W-b(12-09 검사반): 앱이 켜진 채 잠금 화면·워치에서 끄면 다음 포그라운드 복귀가 없어 미룬 재예약(울리는 동안 건너뛴 요일 예약의
+    // 바뀐 설정)이 늦어졌다. AlarmKit 이벤트로 울림·다시 울림 대기가 모두 끝난 것을 보면 그때 한 번 돌린다.
+    // 루프 막기: 미룬 표시(deferred)를 재예약보다 먼저 지우고(재예약이 낸 이벤트는 표시가 없어 그냥 지나간다), 도는 중엔 다시 들어오지 않는다.
+    // 겹쳐 도는 다른 재예약과는 rescheduleAll 안의 세대 번호(isStaleGen)가 마지막 호출만 남긴다.
+    const runDeferredReschedule = async (entries: Parameters<typeof alarmKitSettled>[0]) => {
+      if (akDeferredBusyRef.current || !loadedRef.current) return;
+      if (!alarmKitSettled(entries)) return; // 아직 울리는 중·다시 울림 대기 — 표시는 남겨 둔다
+      if (!consumeAlarmKitDeferred()) return;
+      akDeferredBusyRef.current = true;
+      try {
+        lastRescheduleKeyRef.current = null;
+        await rescheduleAll(alarmsRef.current, getDayOverridesCache());
+      } finally {
+        akDeferredBusyRef.current = false;
+      }
+    };
+    const check = async (fromEvent = false) => {
+      if (AppState.currentState === 'background') return; // 뒤에 있으면 다음 복귀 때 본다(시작 직후 'unknown'은 본다)
+      await waitAlarmsLoaded();
+      const entries = await listAlarmKitOrNull();
+      if (entries === null) return; // 못 읽었으면 지금 화면 그대로
+      if (fromEvent) await runDeferredReschedule(entries);
+      const h = akHandledRef.current;
+      const recent = Date.now() - h.at < AK_HANDLED_MS;
+      const alerting = alarmKitAlerting(entries).filter(e => !(recent && h.ids.has(e.id as string)));
+      const st = alarmKitRingState(alarmsRef.current, alerting, getDayOverridesCache(), Date.now());
+      if (st) {
+        lastRescheduleKeyRef.current = null; // 울림 → 끝난 뒤 복귀 때 재예약 한 번 더
+        setRinging(prev => (prev && prev.source !== 'alarmkit') ? prev
+          : { title: st.title, body: '', source: 'alarmkit', akIds: st.ids, alarmIds: st.alarmIds, workDate: st.workDate });
+      } else {
+        setRinging(prev => (prev?.source === 'alarmkit' ? null : prev));
+      }
+    };
+    akRecheckRef.current = () => check();
+    check().catch(() => {}); // W-c: 첫 확인도 오류를 삼킨다(처리 안 된 Promise 거절 방지)
+    const off = onAlarmKitUpdated(() => { check(true).catch(() => {}); });
+    const sub = AppState.addEventListener('change', n => { if (n === 'active') check().catch(() => {}); });
+    return () => { off(); sub.remove(); akRecheckRef.current = async () => {}; };
+  }, []);
+
+  // W-a: 버튼이 요청한 것보다 적게 처리됐으면(실패·일부 실패) 방금 누른 예약을 가리지 않고 목록을 바로 다시 읽어 아직 울리면 카드를 다시 띄운다.
+  // 한 번만 읽는다(자동으로 다시 끄기를 시도하지 않는다) — 무한 반복 없음. 다시 뜬 카드는 사용자가 다시 누른다.
+  const recheckIfIncomplete = async (requested: number, done: number) => {
+    if (!alarmKitActionIncomplete(requested, done)) return;
+    akHandledRef.current = { ids: new Set(), at: 0 };
+    await akRecheckRef.current().catch(() => {});
+  };
+
+  // 12-10 사용자 결정 "이번 판에 고침": 끄기·미루기가 AlarmKit에서 일부라도 실패하면 바로 안전망('한 번' 꺼짐·재예약, 카드 다시 확인)으로
+  // 떨어지지 말고 잠깐 뒤 한 번만 더 시도한다(무한 반복 없음). 두 번째 호출의 개수는 믿지 않는다(이미 멈춘 예약이 다시 성공으로 셀 수 있음 —
+  // verify-fix WARN-3) — 다시 시도했으면 첫 결과(미완료)를 돌려줘 recheckIfIncomplete가 실제 목록을 읽어 아직 울리면 카드를 다시 띄우게 한다.
+  const actWithRetry = async (fn: (ids: string[]) => Promise<number>, ids: string[]) => {
+    const first = await fn(ids);
+    if (!alarmKitActionIncomplete(ids.length, first)) return first;
+    await new Promise(res => setTimeout(res, 400));
+    await fn(ids).catch(() => 0);
+    return first;
+  };
+
+  // AlarmKit 울림 화면 [끄기] — 울리는 것 전부 멈춘다(겹쳐 울린 한 번+요일도 한 번에). 요일 반복은 시스템이 다음 회차로 넘기고,
+  // '한 번' 알람은 여기서 바로 끈다(398800d와 같은 결과 — 시작·복귀 때 firedOnceAlarmIds도 같은 판정). 보조 알림(Expo)은 AlarmKit 알람에 없다.
+  // 끈 뒤 재예약 한 번 — 울리는 동안 건너뛴 요일 예약의 바뀐 설정을 반영(isAlarmKitBusy 주석).
+  const stopAlarmKitRing = async (r: RingingState) => {
+    const ids = r.akIds ?? [];
+    akHandledRef.current = { ids: new Set(ids), at: Date.now() };
+    setRinging(null);
+    const done = await actWithRetry(stopAlarmKitAlerting, ids);
+    await recheckIfIncomplete(ids.length, done);
+    lastRescheduleKeyRef.current = null;
+    consumeAlarmKitDeferred(); // 여기서 바로 재예약하므로 이벤트 쪽(W-b)이 한 번 더 돌지 않게
+    const onces = alarmsRef.current.filter(a => (r.alarmIds ?? []).includes(a.id) && a.rm === 'once' && a.active);
+    if (onces.length) for (const a of onces) await updateAlarmRef.current(a.id, { active: false }); // updateAlarm이 재예약한다
+    else if (loadedRef.current) await rescheduleAll(alarmsRef.current, getDayOverridesCache());
+  };
+  // AlarmKit 울림 화면 [5분 후 다시] — 시스템 카운트다운(예약 때 준 SNOOZE_MIN분) 뒤 다시 울린다. '한 번' 알람은 끄지 않는다(다시 울려야 한다).
+  const snoozeAlarmKitRing = async (r: RingingState) => {
+    const ids = r.akIds ?? [];
+    akHandledRef.current = { ids: new Set(ids), at: Date.now() };
+    setRinging(null);
+    const done = await actWithRetry(snoozeAlarmKitAlerting, ids);
+    await recheckIfIncomplete(ids.length, done);
+    lastRescheduleKeyRef.current = null;
+  };
 
   const requestPermission = async () => {
     const ok = await requestNotificationPermission();
@@ -361,12 +482,13 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   };
 
   const stopRinging = async () => {
+    if (ringing?.source === 'alarmkit') return stopAlarmKitRing(ringing);
     if (AlarmModule) AlarmModule.stopAlarm(ringing?.alarmId ?? -1);
     // expo-notifications rep 슬롯 취소
     if (ringing?.source === 'native') {
       // stopAlarm → ACTION_STOP → notifyStopped가 alarmStopped도 보내지만, 여기서 바로 처리해도
       // 취소는 멱등이고 '한 번' 비활성화는 active 검사로 한 번만 적용된다.
-      await afterNativeStop(ringing.body, ringing.baseAlarmId);
+      await afterNativeStop(stopRingIds({ baseAlarmId: ringing.baseAlarmId }));
     } else if (ringing?.groupKey) {
       await cancelRepSeries(`grp_${ringing.groupKey}`);
     } else if (ringing?.alarmId != null) {
@@ -380,9 +502,10 @@ export function useAlarmNotifications(alarms: Alarm[], updateAlarm: (id: number,
   };
 
   const snoozeRinging = async () => {
+    if (ringing?.source === 'alarmkit') return snoozeAlarmKitRing(ringing);
     if (ringing?.source === 'native') {
       if (AlarmModule) AlarmModule.snoozeAlarm(ringing.alarmId ?? -1, ringing.title, ringing.body, getAlarmDefaults().volume);
-      await cancelExpoGroupReps(ringing.body);
+      await cancelStopReps(stopRingIds({ baseAlarmId: ringing.baseAlarmId }));
       setRinging(null);
       return;
     }

@@ -32,7 +32,9 @@ struct AlarmProvider: TimelineProvider {
   func getTimeline(in context: Context, completion: @escaping (Timeline<AlarmEntry>) -> Void) {
     let now = Date()
     guard let data = WidgetData.load() else {
-      completion(Timeline(entries: [entry(now, nil)], policy: .never))
+      // 데이터가 아직 없으면(앱을 처음 열기 전 등) 15분 뒤 다시 본다 — .never면 앱이 데이터를 쓴 뒤에도
+      // 일부 크기가 "앱을 열면…" 빈 화면에 머물렀다(고친버그 23, 사진첩 1.3.0과 같은 방식). 앱이 쓸 때는 reloadAllTimelines가 바로 다시 그린다
+      completion(Timeline(entries: [entry(now, nil)], policy: .after(now.addingTimeInterval(15 * 60))))
       return
     }
     let limit = widgetCalendar.date(byAdding: .day, value: Self.aheadDays, to: now) ?? now

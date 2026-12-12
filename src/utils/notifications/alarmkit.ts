@@ -8,8 +8,8 @@
 // 뒤 호출의 cancelAll보다 나중에 처리돼 꺼진 알람이 AlarmKit에 남을 수 있다 — JS 호출 순서대로 처리하면 막힌다.
 import { Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo-modules-core';
-import { alarmKitEnabled, shouldAskAlarmKit, alarmKitUuid, alarmKitWeekdays, type AlarmKitAuth, type AlarmKitEnv } from '../alarmkitRoute';
-import { SNOOZE_MIN, toneIosFile } from '../../constants';
+import { alarmKitEnabled, shouldAskAlarmKit, alarmKitUuid, alarmKitSound, alarmKitWeekdays, type AlarmKitAuth, type AlarmKitEnv } from '../alarmkitRoute';
+import { SNOOZE_MIN, toneIosFile, type SoundMode } from '../../constants';
 import { snoozeLabel } from '../ringCard';
 import { t } from '../../i18n/translate';
 
@@ -19,7 +19,7 @@ type ScheduleOptions = {
   hour: number; minute: number; weekdays: string[]; // 요일 반복(.relative weekly)
   title: string; stopText: string; snoozeText: string; snoozeMin: number;
   silent: boolean;         // 개발 테스트 전용(무음 파일) — 사용자 알람은 항상 false
-  sound: string;           // 앱 번들 소리 파일 이름(알람마다 고른 소리, constants/alarmTones.ts)
+  sound: string;           // 앱 번들 소리 파일 이름 — 소리 알람은 고른 소리, 진동만은 silent_30s.wav(alarmKitSound)
 };
 type Native = {
   isAvailable(): boolean;
@@ -29,8 +29,13 @@ type Native = {
   cancelForAlarm(alarmId: number): Promise<number>;
   cancelAll(keepActiveIds: number[]): Promise<number>;
   listScheduled(): Promise<AlarmKitListItem[]>;
+  stopAlerting?(ids: string[]): Promise<number>;
+  snoozeAlerting?(ids: string[]): Promise<number>;
+  addListener?(event: 'onAlarmsUpdated', cb: () => void): { remove(): void };
   previewSound?(name: string, ms: number): void;
+  failures?(): string[];
   stopPreview?(): void;
+  dismissPresented?(): Promise<boolean>;
 };
 
 // when: 날짜 예약이면 원래 울릴 시각(ms), 요일 반복이면 "weekly HH:MM"(Swift listScheduled)
@@ -80,16 +85,17 @@ function buttons() {
 // title에 앱 이름("교대알람 · ")을 붙이지 않는다(1.6.2 결정) — AlarmKit 울림 화면은 시스템이 앱 이름을 함께 보여 준다
 // (WWDC25 "Wake up to the AlarmKit API": 알림에 "the custom alarm title, as well as the name of your app"이 나온다).
 // 붙이면 이름이 두 번 나오고 근무 이름(가장 중요한 글자)이 밀린다. title은 core.ts가 만든 근무 이름/알람 이름 그대로.
-export function scheduleAlarmKitDate(alarmId: number, key: string, fire: Date, title: string, tone?: unknown): Promise<boolean> {
+// snd: 알람의 소리 설정 — 'none'(진동만)이면 완전 무음 30초 파일로 울려 진동만 온다(alarmkitRoute.ts usesAlarmKit 주석).
+export function scheduleAlarmKitDate(alarmId: number, key: string, fire: Date, title: string, tone: unknown, snd: SoundMode): Promise<boolean> {
   if (!native) return Promise.resolve(false);
-  const o: ScheduleOptions = { id: alarmKitUuid(alarmId, key), alarmId, fireMs: fire.getTime(), hour: 0, minute: 0, weekdays: [], title, ...buttons(), silent: false, sound: toneIosFile(tone) };
+  const o: ScheduleOptions = { id: alarmKitUuid(alarmId, key), alarmId, fireMs: fire.getTime(), hour: 0, minute: 0, weekdays: [], title, ...buttons(), silent: false, sound: alarmKitSound({ snd }, toneIosFile(tone)) };
   return serial(() => native.schedule(o)).catch(() => false);
 }
 
 // 요일 반복 — 끝없이 반복되므로 14일 창이 필요 없다(Expo WEEKLY 경로와 같은 조건일 때만 쓴다).
-export function scheduleAlarmKitWeekly(alarmId: number, days: number[], hour: number, minute: number, title: string, tone?: unknown): Promise<boolean> {
+export function scheduleAlarmKitWeekly(alarmId: number, days: number[], hour: number, minute: number, title: string, tone: unknown, snd: SoundMode): Promise<boolean> {
   if (!native) return Promise.resolve(false);
-  const o: ScheduleOptions = { id: alarmKitUuid(alarmId, 'weekly'), alarmId, fireMs: 0, hour, minute, weekdays: alarmKitWeekdays(days), title, ...buttons(), silent: false, sound: toneIosFile(tone) };
+  const o: ScheduleOptions = { id: alarmKitUuid(alarmId, 'weekly'), alarmId, fireMs: 0, hour, minute, weekdays: alarmKitWeekdays(days), title, ...buttons(), silent: false, sound: alarmKitSound({ snd }, toneIosFile(tone)) };
   return serial(() => native.schedule(o)).catch(() => false);
 }
 
@@ -106,18 +112,68 @@ export function cancelAllAlarmKit(keepActiveIds: number[] = []): Promise<number>
 }
 
 export function listAlarmKit(): Promise<AlarmKitListItem[]> {
+  return listAlarmKitOrNull().then(l => l ?? []);
+}
+
+// 목록을 못 읽었으면 null(검사반 W4, 12-09) — "예약이 하나도 없음"([])과 구분해야 하는 판정용.
+// 한 번 알람 끄기(firedOnceAlarmIds)는 빈 목록을 "울리고 끝남"으로 읽으므로, 오류를 빈 목록으로 받으면 울리는 중·다시 울림 대기인
+// 알람까지 끌 수 있다. 다른 호출부(재예약·스누즈 목록)는 예전처럼 listAlarmKit의 빈 배열을 쓴다.
+// AlarmKit을 못 쓰는 기기는 오류가 아니라 정말로 없는 것이라 [].
+export function listAlarmKitOrNull(): Promise<AlarmKitListItem[] | null> {
   if (!native || !native.isAvailable()) return Promise.resolve([]);
-  return serial(() => native.listScheduled()).catch(() => []);
+  return serial(() => native.listScheduled()).catch(() => null);
 }
 
 // 개발 딥링크(akTest) 전용 — 앱 알람 목록과 무관한 무음 테스트 알람(alarmId -1). 울림 화면 확인용.
-export function scheduleAlarmKitTest(minutes: number): Promise<boolean> {
+// snd(11-28 진동 시험): 'quiet'=거의 안 들리는 30초(quiet_30s.wav), 'long0'=완전 무음 30초(silent_30s.wav).
+// 0.5초 무음(silent_short.wav)은 화면이 꺼진 폰에서 진동이 안 왔다(11-28 사용자 폰) — 길이·소리 유무로 진동이 오는지 가린다.
+// 진단(개발 딥링크 report=1) — 네이티브 예약 실패 기록(최근 10건)
+export function alarmKitFailures(): string[] {
+  try { return native?.failures?.() ?? []; } catch { return []; }
+}
+
+export function scheduleAlarmKitTest(minutes: number, snd?: string): Promise<boolean> {
   if (!native) return Promise.resolve(false);
   const fire = new Date(Date.now() + minutes * 60_000);
-  const o: ScheduleOptions = { id: alarmKitUuid(-1, String(fire.getTime())), alarmId: -1, fireMs: fire.getTime(), hour: 0, minute: 0, weekdays: [], title: '⏰ AlarmKit 테스트', ...buttons(), silent: true, sound: toneIosFile('default') };
+  const o: ScheduleOptions = { id: alarmKitUuid(-1, String(fire.getTime())), alarmId: -1, fireMs: fire.getTime(), hour: 0, minute: 0, weekdays: [], title: '⏰ AlarmKit 테스트', ...buttons(),
+    ...(snd === 'quiet' ? { silent: false, sound: 'quiet_30s.wav' } : snd === 'long0' ? { silent: false, sound: 'silent_30s.wav' } : { silent: true, sound: toneIosFile('default') }) };
   return serial(() => native.schedule(o)).catch(() => false);
 }
 
 // 알람 소리 미리듣기(iOS) — 번들 파일을 미디어 음량으로 ms만큼만 재생. 실제 알람 경로와 무관.
 export function previewIosSound(name: string, ms: number) { try { native?.previewSound?.(name, ms); } catch {} }
 export function stopIosPreview() { try { native?.stopPreview?.(); } catch {} }
+
+// ── 1.6.6(12-09) 울리는 중 앱을 열 때 ──────────────────────────────────────────────────
+// ① rescheduleAll이 cancelAll(keepIds) 뒤에도 남는 예약(울리는 중·다시 울림 대기 — snoozeCheck.alarmKitSurvivorIds)을 여기 적어 두면
+//    core.ts 요일 갈래가 그 UUID를 다시 걸지 않는다(다시 걸면 Swift가 먼저 cancel해 울림이 끊기고 다음 주로 넘어갔다).
+//    남은 것이 있으면 deferred를 세운다 — 울림이 끝난 뒤 다음 포그라운드 재예약이 반드시 한 번 더 돌아 바뀐 설정(요일·소리·이름, 이날 끄기로
+//    날짜 갈래로 옮겨 간 경우의 옛 요일 예약 정리)을 반영하게(useAlarmNotifications가 변경 감지 키를 비운다).
+//    앱이 앞에 있는 채 밖(잠금 화면·워치)에서 끄면 복귀가 없으므로, AlarmKit 이벤트에서 울림·다시 울림 대기가 모두 끝났을 때만
+//    한 번 돌린다(12-09 W-b, useAlarmNotifications runDeferredReschedule) — 표시를 먼저 지우고 재진입을 막아, 재예약이 낸 이벤트로 다시 돌지 않는다.
+let busy = new Set<string>();
+let deferred = false;
+export function setAlarmKitBusy(ids: string[]) { busy = new Set(ids); if (ids.length) deferred = true; }
+export function isAlarmKitBusy(uuid: string): boolean { return busy.has(uuid); }
+export function consumeAlarmKitDeferred(): boolean { const d = deferred; deferred = false; return d; }
+
+// ② 앱 안 울림 화면 버튼 — [끄기] = AlarmKit stop, [5분 후 다시] = AlarmKit countdown(예약 때 준 SNOOZE_MIN분). 직렬 큐로.
+export function stopAlarmKitAlerting(ids: string[]): Promise<number> {
+  if (!native?.stopAlerting || !ids.length) return Promise.resolve(0);
+  return serial(() => native.stopAlerting!(ids)).catch(() => 0);
+}
+export function snoozeAlarmKitAlerting(ids: string[]): Promise<number> {
+  if (!native?.snoozeAlerting || !ids.length) return Promise.resolve(0);
+  return serial(() => native.snoozeAlerting!(ids)).catch(() => 0);
+}
+// 앱이 앞에 있는 동안 AlarmKit 상태가 바뀔 때(울림 시작·끝) — 구독 해제 함수를 돌려준다
+export function onAlarmKitUpdated(cb: () => void): () => void {
+  if (!native?.addListener || !native.isAvailable()) return () => {};
+  try { const sub = native.addListener('onAlarmsUpdated', cb); return () => sub.remove(); } catch { return () => {}; }
+}
+
+// 울림 카드를 띄우기 전에 앱 위에 떠 있는 네이티브 창(Alert·공유 창 등 RN 모달이 아닌 것)을 닫는다(1.6.6, hooks/useRingCardGate).
+// iOS는 떠 있는 창 위로 울림 카드(Modal)를 못 띄운다. 반환: 닫은 창이 있었는지. AlarmKit 예약과 무관해 직렬 큐를 거치지 않는다.
+export async function dismissPresentedForRinging(): Promise<boolean> {
+  try { return (await native?.dismissPresented?.()) === true; } catch { return false; }
+}

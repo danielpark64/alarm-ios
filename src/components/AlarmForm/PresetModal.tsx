@@ -1,5 +1,6 @@
 import React from 'react';
 import { Modal, View, TouchableOpacity, ScrollView } from 'react-native';
+import { useCloseOnRinging } from '../../hooks/useCloseOnRinging';
 import { Text } from '../common/AppText';
 import { useColors } from '../../hooks/useTheme';
 import { makeStyles } from './styles';
@@ -18,6 +19,7 @@ export function PresetModal({ visible, onClose, onPick }: Props) {
   const C = useColors();
   const s = makeStyles(C);
   const { t, lang } = useT();
+  useCloseOnRinging(visible, onClose); // 울리면 닫는다(1.6.6) — 열린 채면 iOS가 울림 카드를 못 띄운다(utils/ringingModals.ts)
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={s.modalOverlay}>

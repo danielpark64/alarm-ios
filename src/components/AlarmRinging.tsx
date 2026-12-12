@@ -5,21 +5,24 @@ import * as Notifications from 'expo-notifications';
 import { notifSoundFor } from '../constants';
 import { ringTitle, ringDateLabel, ringWorkDate, snoozeLabel } from '../utils/ringCard';
 import { useT } from '../i18n';
+import { SlideToStop } from './SlideToStop';
 
 interface Props {
   visible: boolean;
   title: string;
   body: string;
-  source?: 'native' | 'expo';
+  // 'alarmkit'(1.6.6 iOS): AlarmKit이 소리를 내고 있다 — 이 화면은 끄기·다시 울림 버튼만(스스로 재알림·진동 안 함)
+  source?: 'native' | 'expo' | 'alarmkit';
   tone?: string; // 알람마다 고른 소리 id(알림 data.tone)
   workDate?: string; // 근무일(YYYY-MM-DD) — 카드의 날짜. 없으면 울린 날
   onStop: () => void;
   onSnooze: () => void;
+  onShow?: () => void; // 1.6.6 실제로 화면에 떴는지 — 안 오면 useRingCardGate가 다시 띄운다(iOS)
 }
 
 const REPEAT_INTERVAL_MS = 24000;
 
-export function AlarmRinging({ visible, title, body, source = 'expo', tone, workDate, onStop, onSnooze }: Props) {
+export function AlarmRinging({ visible, title, body, source = 'expo', tone, workDate, onStop, onSnooze, onShow }: Props) {
   const { t } = useT();
   const { width, height } = useWindowDimensions();
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -42,8 +45,8 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
 
   useEffect(() => {
     if (!visible) return;
-    // 네이티브 AlarmService가 이미 소리/진동/재알림(rep)을 처리 중이므로 중복 방지
-    if (source === 'native') return;
+    // 네이티브 AlarmService·AlarmKit이 이미 소리/진동/재알림(rep)을 처리 중이므로 중복 방지 — 스스로 울리는 건 Expo 갈래뿐
+    if (source !== 'expo') return;
 
     scheduleRepeat();
 
@@ -61,7 +64,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   }, [visible, source]);
 
   const stop = () => {
-    if (source !== 'native') {
+    if (source === 'expo') {
       if (timerRef.current) clearInterval(timerRef.current);
       Vibration.cancel();
       cancelAll();
@@ -70,7 +73,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   };
 
   const snooze = () => {
-    if (source !== 'native') {
+    if (source === 'expo') {
       if (timerRef.current) clearInterval(timerRef.current);
       Vibration.cancel();
       cancelAll();
@@ -85,7 +88,7 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
   // 밤하늘 바탕(정적 — 애니메이션·블러 없음, 저사양 32 기준) 위 어둡게 + 가운데 카드. 시간·이모지는 넣지 않는다.
   // 카드 밖을 눌러도 아무 일 없고, 뒤로 가기로도 닫히지 않는다(onRequestClose 무시 — 끄기·다시 알림으로만 닫힘).
   return (
-    <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => {}}>
+    <Modal visible={visible} animationType="fade" statusBarTranslucent onRequestClose={() => {}} onShow={onShow}>
       <View style={s.root}>
         {/* 위쪽 은은한 보라 — 겹친 원 세 개로 방사형 그라데이션을 흉내(라이브러리·블러 없이) */}
         <View pointerEvents="none" style={[s.glow, { width: width * 1.6, height: width * 1.6, borderRadius: width * 0.8, left: -width * 0.3, top: -width * 1.05, opacity: 0.55 }]} />
@@ -103,10 +106,9 @@ export function AlarmRinging({ visible, title, body, source = 'expo', tone, work
             </View>
             <Text style={s.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.5}>{name}</Text>
             {!!date && <Text style={s.date} numberOfLines={2}>{date}</Text>}
-            <View style={s.offRing}>
-              <TouchableOpacity style={s.off} onPress={stop} activeOpacity={0.8} accessibilityRole="button">
-                <Text style={s.offT} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.5}>{t('끄기')}</Text>
-              </TouchableOpacity>
+            {/* 1.6.6(12-10) [끄기]는 밀어서만 — 누르기 한 번으로는 안 꺼진다(SlideToStop 주석, 정적 체크 ⑤) */}
+            <View style={s.slide}>
+              <SlideToStop onStop={stop} />
             </View>
             <TouchableOpacity style={s.snz} onPress={snooze} activeOpacity={0.7} accessibilityRole="button">
               <Text style={s.snzT} numberOfLines={1}>{snoozeLabel()}</Text>
@@ -133,9 +135,7 @@ const s = StyleSheet.create({
   appName: { fontSize: 13, color: '#b3abff' },
   name:    { fontSize: 28, fontWeight: '800', color: '#fff', textAlign: 'center', marginTop: 14, marginBottom: 4 },
   date:    { fontSize: 14, color: '#aaa6d6', textAlign: 'center' },
-  offRing: { marginTop: 26, width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(124,108,246,0.2)', alignItems: 'center', justifyContent: 'center' },
-  off:     { width: 68, height: 68, borderRadius: 34, backgroundColor: '#7c6cf6', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6, elevation: 8, shadowColor: '#7c6cf6' },
-  offT:    { fontSize: 15, fontWeight: '800', color: '#fff', textAlign: 'center' },
+  slide:   { marginTop: 26, alignSelf: 'stretch' },
   snz:     { marginTop: 16, borderWidth: 1, borderColor: '#3a3480', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 6 },
   snzT:    { fontSize: 12, color: '#cfcaff' },
 });

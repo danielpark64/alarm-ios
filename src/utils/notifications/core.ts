@@ -1,14 +1,15 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { Alarm, DayOverrides, ShiftPeriod, IOS_REP_INTERVAL_SEC, ANDROID_REP_COUNT, REP_MAX, notifSoundFor, normalizeTone, groupTone, crescendoOn } from '../../constants';
-import { getType, pad, getNextFireDate, lunarToSolarInYear, effectiveShift, effectiveTime, dayWorkFor, isOverridableAlarm, isHolidaySkipped, skipsStatutoryHoliday, overnightFrom, alarmLabel, workDateOfFire } from '../index';
+import { getType, pad, getNextFireDate, lunarToSolarDatesInYear, monthlyFiresOn, effectiveShift, effectiveTime, dayWorkFor, isOverridableAlarm, isHolidaySkipped, skipsStatutoryHoliday, overnightFrom, alarmLabel, workDateOfFire } from '../index';
 import { isStatutoryHoliday } from '../../constants/holidays';
 import { roleLabel } from '../workPattern';
 import { scheduleNative } from './android';
 import { weekdaySlotId, mainNativeId } from './alarmIds';
 import { isStaleGen } from './rescheduleGen';
-import { usesAlarmKit } from '../alarmkitRoute';
-import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly } from './alarmkit';
+import { usesAlarmKit, alarmKitUuid } from '../alarmkitRoute';
+import { groupRepPlan, repSlots, ringTimeOn, ringBody, repSlotsToCancel, scheduledTriggerAt } from '../repGuard';
+import { isAlarmKitMode, scheduleAlarmKitDate, scheduleAlarmKitWeekly, isAlarmKitBusy } from './alarmkit';
 import { getAlarmDefaults } from '../../hooks/useAlarmDefaults';
 // ⚠️ 이 파일엔 지역 변수 t(시각 객체)가 있어 번역 함수는 tr로 가져온다
 import { t as tr } from '../../i18n/translate';
@@ -111,7 +112,7 @@ async function schedulePatternAlarmTriggers(alarm: Alarm, overrides: DayOverride
     } as Notifications.NotificationContentInput;
 
     if (viaAK) {
-      await scheduleAlarmKitDate(alarm.id, ds, ft, title, tone); // Expo 알림은 걸지 않는다(두 번 울림 방지)
+      await scheduleAlarmKitDate(alarm.id, ds, ft, title, tone, alarm.snd); // Expo 알림은 걸지 않는다(두 번 울림 방지)
     } else {
       await Notifications.scheduleNotificationAsync({
         identifier: makeId(alarm.id, `date_${ds}`),
@@ -194,7 +195,10 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
   if (alarm.rm === 'wdcustom' && alarm.days.length > 0 && !hasUpcomingSkips && !hasUpcomingOverride && !hasUpcomingHoliday) {
     // AlarmKit은 요일 반복을 한 건(.relative weekly)으로 건다 — Expo WEEKLY처럼 앱을 안 열어도 끝없이 반복된다.
     if (viaAK) {
-      await scheduleAlarmKitWeekly(alarm.id, alarm.days, alarm.hour, alarm.min, title, tone);
+      // 1.6.6(12-09): 같은 요일 예약이 지금 울리는 중·다시 울림 대기면 다시 걸지 않는다 — 다시 걸면 Swift가 먼저 cancel해
+      // 울림이 끊기고 새 반복은 다음 주부터였다(앱을 열면 울리던 알람이 꺼짐). 바뀐 설정은 울림이 끝난 뒤 재예약에서 반영(isAlarmKitBusy 주석).
+      if (isAlarmKitBusy(alarmKitUuid(alarm.id, 'weekly'))) return;
+      await scheduleAlarmKitWeekly(alarm.id, alarm.days, alarm.hour, alarm.min, title, tone, alarm.snd);
       return;
     }
     const iw = (d: number) => (d + 2) % 7 || 7;
@@ -236,17 +240,11 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
       const p = (alarm.cd || 2) + (alarm.rd || 1);
       fires = d >= 0 && (d % p) < (alarm.cd || 2);
     } else if (alarm.rm === 'monthly') {
-      if (alarm.lastDay) {
-        const lastDayOfMonth = new Date(date.getFullYear(), date.getMonth()+1, 0).getDate();
-        fires = date.getDate() === lastDayOfMonth;
-      } else {
-        const sdDay = alarm.sd ? parseInt(alarm.sd.split('-')[2]) : 1;
-        fires = date.getDate() === sdDay;
-      }
+      fires = monthlyFiresOn(alarm, date);
     } else if (alarm.rm === 'yearly' && alarm.sd) {
       const [, sdM, sdD] = alarm.sd.split('-').map(Number);
       if (alarm.lunar) {
-        fires = ds === lunarToSolarInYear(date.getFullYear(), sdM, sdD);
+        fires = lunarToSolarDatesInYear(date.getFullYear(), sdM, sdD).includes(ds);
       } else if (sdM === 2 && sdD === 29) {
         const y = date.getFullYear();
         const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -275,26 +273,21 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
     if (dw?.dayOffset) ft.setDate(ft.getDate() + dw.dayOffset); // 자정 넘는 override 퇴근 — 근무일 다음 날
     if (ft <= new Date()) continue;
 
+    // 본문은 그날 실제로 울리는 시각(하루 근무 변경이면 바꾼 시각, 근무일 ds 기준) — Expo·네이티브(알림 줄 9001·워치)가 같은 문구.
+    // 예전엔 네이티브 본문을 원래 시각으로 묶어 뒀다(끄기 뒷정리가 본문 HH:MM으로 묶음 키를 만들었기 때문). 12-09부터 묶음 키는
+    // 울린 알람 id로 찾으므로(repGuard.repGroupKeyForRing) 본문을 바꿔도 보조 알림 취소가 어긋나지 않는다.
+    const dayBody = ringBody(ringTimeOn(alarm, ds, overrides));
     if (viaAK) {
-      await scheduleAlarmKitDate(alarm.id, ds, ft, title, tone); // Expo 알림은 걸지 않는다(두 번 울림 방지)
+      await scheduleAlarmKitDate(alarm.id, ds, ft, title, tone, alarm.snd); // Expo 알림은 걸지 않는다(두 번 울림 방지)
     } else {
       await Notifications.scheduleNotificationAsync({
         identifier: makeId(alarm.id, `date_${ds}`),
-        // override로 시각이 바뀐 날만 알림 배너 문구도 그 시각으로 — 아니면 알림엔 원래 시각이
-        // 뜨는데 실제로는 다른 시각에 울리는 불일치가 생긴다.
-        content: dw?.time ? { ...baseContent, body: tr('{time} 알람', { time: `${pad(hh)}:${pad(mm)}` }) } : baseContent,
+        content: dayBody === bodyText ? baseContent : { ...baseContent, body: dayBody },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: ft },
       });
     }
     if (isStaleGen(gen)) return;
-    // ⚠️ 네이티브는 override여도 bodyText를 원래 시각 그대로 넘긴다(고쳤다가 되돌림) —
-    // 이 문자열이 실제 발화 시 cancelExpoGroupReps(ringing.body)의 정규식 파싱으로 rep
-    // 슬롯 gkey(`${first.hour}_${first.min}`, scheduleGroupReps는 override를 모르는 고정값)를
-    // 재구성하는 유일한 통로다. 여기서 override 시각을 넣으면 gkey가 어긋나 rep 취소가
-    // 실패해서(+1분/+2분 보조 알림이 안 지워짐) 알람을 꺼도 잠시 뒤 다시 울린다.
-    // 대가로 override 날엔 네이티브 알림 문구(화면 텍스트)가 원래 시각으로 보일 수 있으나,
-    // 실제 발화 시각(ft/hh/mm)은 정확하다 — 문구 정확도보다 rep 취소 정확도가 우선이다.
-    scheduleNative(mainNativeId(alarm.id, nativeIdx), ft, title, bodyText, 'once', hh, mm, -1, soundOn, vibOn, volume, alarm.id, tone, cres, ds);
+    scheduleNative(mainNativeId(alarm.id, nativeIdx), ft, title, dayBody, 'once', hh, mm, -1, soundOn, vibOn, volume, alarm.id, tone, cres, ds);
     nativeIdx++;
     if (alarm.rm === 'once') break;
   }
@@ -303,8 +296,20 @@ export async function scheduleAlarmTriggers(alarm: Alarm, overrides: DayOverride
 // 보조 알림(`${idBase}_rep1..REP_MAX`) 전부 취소 — 그룹(grp_{h}_{m})·알람별(alarm_{id})·iOS 스누즈(snooze_*) 공용.
 // 없는 식별자는 조용히 무시되므로 상한까지 돌려도 안전하다. 취소 지점이 여러 곳(응답 리스너·인앱 끄기·
 // 스누즈·네이티브 끄기)이라 반드시 이 함수를 쓴다 — 예전처럼 rep1/rep2만 직접 지우면 iOS의 긴 묶음이 남는다.
+// 예외 하나(검사반 W1, 12-09): Android 네이티브 AlarmService가 메인 울림 중·폰 사용 중일 때 "울릴 차례인 한 칸"(grp_{시}_{분}_rep{i})만
+// 직접 지운다(scheduleExpoRepGuard 주석) — 묶음 전체를 지우는 길은 여전히 이 함수뿐이다.
 // (1.6.4에 index.ts에서 옮겨 옴 — 예약 scheduleRepSeries와 짝으로 두고, notifications/snooze.ts가 순환 import 없이 쓰게. index.ts가 다시 내보낸다)
-export async function cancelRepSeries(idBase: string) {
+// dueBy(12-09 verify-fix WARN-B): 주면 그 시각까지 울릴 칸(이번 회차)만 지운다 — 판정은 repGuard.repSlotsToCancel.
+// Android 네이티브 끄기 뒷정리 전용. 앱이 꺼진 채 끈 기록을 시작 재예약 뒤에 처리해도 방금 건 다음 회차 보조를 지우지 않는다.
+export async function cancelRepSeries(idBase: string, dueBy?: number) {
+  if (dueBy != null) {
+    try {
+      const all = await Notifications.getAllScheduledNotificationsAsync();
+      const ids = repSlotsToCancel(all.map(n => ({ identifier: n.identifier, at: scheduledTriggerAt(n.trigger) })), idBase, dueBy);
+      await Promise.all(ids.map(id => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
+      return;
+    } catch {} // 목록을 못 읽으면 예전처럼 전부 지운다(끈 뒤 울리는 쪽보다 덜 울리는 쪽)
+  }
   await Promise.all(
     Array.from({ length: REP_MAX }, (_, i) =>
       Notifications.cancelScheduledNotificationAsync(`${idBase}_rep${i + 1}`).catch(() => {})),
@@ -321,14 +326,17 @@ export async function scheduleRepSeries(
   next: Date, count: number, gen?: number,
 ) {
   const intervalMs = (Platform.OS === 'ios' ? IOS_REP_INTERVAL_SEC : 60) * 1000;
-  for (let i = 1; i <= count; i++) {
+  // 칸(식별자·예약 시각)은 repGuard.repSlots 한 곳에서 — Android 네이티브 지킴이(AlarmService.expoRepMatchesRing)가
+  // 같은 규칙(예약 시각 = 울림 시각 + repIndex × 60초, data.repIndex·alarmIds)으로 "이 울림의 칸"을 찾는다(고친버그 47)
+  for (const slot of repSlots(idBase, next, count, intervalMs)) {
     if (isStaleGen(gen)) return;
+    const i = slot.repIndex;
     await Notifications.scheduleNotificationAsync({
-      identifier: `${idBase}_rep${i}`,
+      identifier: slot.identifier,
       content: { ...base, data: { ...data, isRepeat: true, repIndex: i, isLast: i === count } },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.DATE,
-        date: new Date(next.getTime() + i * intervalMs),
+        date: new Date(slot.at),
       },
     });
   }
@@ -341,12 +349,10 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
   const active = group.filter(a => a.active && !usesAlarmKit(a, isAlarmKitMode()));
   if (!active.length || count <= 0) return;
 
-  const [first] = active;
-  const gkey = `${first.hour}_${first.min}`;
-
-  const nextDates = active.map(a => getNextFireDate(a, overrides)).filter(Boolean) as Date[];
-  if (!nextDates.length) return;
-  const next = new Date(Math.min(...nextDates.map(d => d.getTime())));
+  // 묶음 키(원래 시각)·기준 울림 시각(하루 근무 변경·자정 넘는 퇴근 반영)·알람 id — repGuard.groupRepPlan 한 곳에서(고친버그 47)
+  const plan = groupRepPlan(active, overrides);
+  if (!plan) return;
+  const { gkey, next } = plan;
 
   // 묶음 라벨: 알람이 여러 개면 합침
   const label = active.length === 1
@@ -357,7 +363,8 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
 
   const repBase = {
     title: `⏰ ${label}`,
-    body: tr('{time} 알람', { time: `${pad(first.hour)}:${pad(first.min)}` }),
+    // 기준 울림 시각(plan.next — 하루 근무 변경·자정 넘는 퇴근 반영)의 시각. 원래 시각을 쓰면 바꾼 날 보조 알림이 원래 시각으로 떴다(12-09)
+    body: ringBody({ hour: next.getHours(), min: next.getMinutes() }),
     sound: notifSound(hasSound, groupTone(active)),
     vibrate: hasVib ? [0,200,150,200,150,200] : undefined,
     categoryIdentifier: 'alarm',
@@ -365,8 +372,9 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
     ...iosInterruption,
   } as Notifications.NotificationContentInput;
 
-  await scheduleRepSeries(`grp_${gkey}`, repBase, {
-    alarmIds: active.map(a => a.id),
+  await scheduleRepSeries(plan.idBase, repBase, {
+    // 네이티브 지킴이가 "이 울림의 칸"인지 볼 때 쓴다(울린 알람 id가 여기 있어야 지운다) — 빼지 말 것
+    alarmIds: plan.alarmIds,
     // 단일 알람이면 alarmId도 넣는다 — 수신 리스너의 '한 번' 알람 마지막 보조 자동 비활성화가
     // data.alarmId를 보는데, alarmIds만 있으면 그 조건이 항상 거짓이라 불발됐다.
     alarmId: active.length === 1 ? active[0].id : undefined,
@@ -379,7 +387,7 @@ export async function scheduleGroupReps(group: Alarm[], overrides: DayOverrides 
 // ── 근무표 로테이션(rm==='pattern') 알람 보조 알림 — iOS 전용 ─────────────
 // 로테이션 알람은 날짜마다 시각이 달라 hour_min 묶음에 못 넣어 보조 알림이 아예 없었다(= iOS에서
 // 교대 근무자의 출퇴근 알람이 한 번 30초 울리고 끝). 알람별로 다음 발화 기준 묶음을 건다.
-// Android는 네이티브가 끌 때까지 울리고, 네이티브 끄기 경로의 Expo 취소(cancelExpoGroupReps)가
+// Android는 네이티브가 끌 때까지 울리고, 네이티브 끄기 경로의 Expo 취소(cancelExpoGroupReps — repGroupKeyForRing은 로테이션이면 null)가
 // grp_* 식별자만 알기 때문에 여기 alarm_{id}_rep*는 Android에선 걸지 않는다.
 export async function schedulePatternAlarmReps(alarm: Alarm, overrides: DayOverrides = {}, gen?: number, count = 0) {
   if (Platform.OS !== 'ios' || !alarm.active || count <= 0) return;

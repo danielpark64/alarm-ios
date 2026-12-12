@@ -461,7 +461,8 @@
  {
   "key": "{time} 알람",
   "files": [
-   "src/utils/notifications/core.ts"
+   "src/utils/notifications/core.ts",
+   "src/utils/repGuard.ts"
   ]
  },
  {
@@ -568,7 +569,6 @@
  {
   "key": "개발자 응원하기",
   "files": [
-   "src/components/Home/PromoBanner.tsx",
    "src/components/Support/CoffeeTipScreen.tsx"
   ]
  },
@@ -908,7 +908,6 @@
  {
   "key": "끄기",
   "files": [
-   "src/components/AlarmRinging.tsx",
    "src/utils/widgetSync.ts"
   ]
  },
@@ -1203,12 +1202,6 @@
   ]
  },
  {
-  "key": "말로 하는 일정·알람, 세이람",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
-  ]
- },
- {
   "key": "말번",
   "files": [
    "src/constants/index.ts"
@@ -1218,12 +1211,6 @@
   "key": "말일",
   "files": [
    "src/components/AlarmForm/DateSection.tsx"
-  ]
- },
- {
-  "key": "말하면 일정이 되는 앱 보러 가기",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
   ]
  },
  {
@@ -1333,6 +1320,12 @@
   "key": "믿을 수 있는 알람",
   "files": [
    "src/content/help.ko.ts"
+  ]
+ },
+ {
+  "key": "밀어서 끄기",
+  "files": [
+   "src/utils/ringCard.ts"
   ]
  },
  {
@@ -1655,18 +1648,6 @@
   "key": "수",
   "files": [
    "src/constants/index.ts"
-  ]
- },
- {
-  "key": "수수뮤직과 기분좋은 하루",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
-  ]
- },
- {
-  "key": "수수여행, 그냥 떠나면 돼요",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
   ]
  },
  {
@@ -2366,12 +2347,6 @@
   ]
  },
  {
-  "key": "작은 후원으로 응원해주세요",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
-  ]
- },
- {
   "key": "잔잔한 피아노",
   "files": [
    "src/constants/alarmTones.ts"
@@ -2501,12 +2476,6 @@
   "key": "진동만",
   "files": [
    "src/components/AlarmForm/SndVibSelector.tsx"
-  ]
- },
- {
-  "key": "채널 바로가기",
-  "files": [
-   "src/components/Home/PromoBanner.tsx"
   ]
  },
  {

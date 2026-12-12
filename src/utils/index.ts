@@ -115,8 +115,8 @@ export const repeatLabel = (al: Alarm): string => {
     // 음력은 해마다 양력 날짜가 달라져서 음력 표기만으로는 언제 울리는지 알 수 없다.
     // 다음에 울릴 양력 날짜를 병기한다 — 올해분이 이미 지났으면 내년 기준으로 환산.
     const y = new Date().getFullYear();
-    const thisYear = lunarToSolarInYear(y, M, D);
-    const solar = (thisYear && thisYear >= todayStr()) ? thisYear : lunarToSolarInYear(y + 1, M, D);
+    const today = todayStr();
+    const solar = [...lunarToSolarDatesInYear(y, M, D), ...lunarToSolarDatesInYear(y + 1, M, D)].find(x => x >= today) ?? null;
     // 변환 지원 범위(1000~2050) 밖이면 조용히 음력 표기만 남긴다
     const suffix = solar ? ` (양력 ${Number(solar.split('-')[1])}월 ${Number(solar.split('-')[2])}일)` : '';
     return `매년 음력 ${M}월 ${D}일${suffix}`;
@@ -226,7 +226,8 @@ export function getNextFireDate(alarm: Alarm, overrides: DayOverrides = {}, now:
   const startDate = alarm.sd || today;
   // 매년(음력 포함) 알람은 1년 가까이 뒤일 수 있어 "다음 알람" 미리보기가 놓치지 않도록 넉넉히 훑는다.
   // (실제 OS 알림 예약은 별도로 14일 창만 쓰므로 여기 범위 확장은 성능에 영향 없음)
-  const searchDays = alarm.rm === 'yearly' ? 400 : 14;
+  // 매월 알람도 다음 울림이 한 달 가까이 뒤일 수 있다(14일만 보면 미리보기가 비었다).
+  const searchDays = alarm.rm === 'yearly' ? 400 : alarm.rm === 'monthly' ? 62 : 14;
   // 퇴근 알람은 어제 근무일부터 본다 — 어젯밤 야간 근무의 퇴근이 오늘 아침일 수 있다(overnightFrom).
   for (let ahead = overnightFrom(alarm); ahead <= searchDays; ahead++) {
     const cand = new Date(now);
@@ -286,20 +287,14 @@ export function getNextFireDate(alarm: Alarm, overrides: DayOverrides = {}, now:
         break;
       }
       case 'monthly': {
-        if (alarm.lastDay) {
-          const lastDayOfMonth = new Date(cand.getFullYear(), cand.getMonth()+1, 0).getDate();
-          fires = cand.getDate() === lastDayOfMonth;
-        } else {
-          const sdDay = alarm.sd ? parseInt(alarm.sd.split('-')[2]) : 1;
-          fires = cand.getDate() === sdDay;
-        }
+        fires = monthlyFiresOn(alarm, cand);
         break;
       }
       case 'yearly': {
         if (alarm.sd) {
           const [, sdM, sdD] = alarm.sd.split('-').map(Number);
           if (alarm.lunar) {
-            fires = cs === lunarToSolarInYear(cand.getFullYear(), sdM, sdD);
+            fires = lunarToSolarDatesInYear(cand.getFullYear(), sdM, sdD).includes(cs);
           } else if (sdM === 2 && sdD === 29) {
             const y = cand.getFullYear();
             const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -358,18 +353,11 @@ export function alarmsForDate(alarms: Alarm[], dateStr: string, includeSkipped =
       const r = resolveSegment(a.pattern, a.sd, dateStr);
       return !!r && !r.segment.isRest;
     }
-    if (a.rm === 'monthly') {
-      if (a.lastDay) {
-        const lastDayOfMonth = new Date(date.getFullYear(), date.getMonth()+1, 0).getDate();
-        return date.getDate() === lastDayOfMonth;
-      }
-      const sdDay = a.sd ? parseInt(a.sd.split('-')[2]) : 1;
-      return date.getDate() === sdDay;
-    }
+    if (a.rm === 'monthly') return monthlyFiresOn(a, date);
     if (a.rm === 'yearly') {
       if (!a.sd) return false;
       const [, sdM, sdD] = a.sd.split('-').map(Number);
-      if (a.lunar) return dateStr === lunarToSolarInYear(date.getFullYear(), sdM, sdD);
+      if (a.lunar) return lunarToSolarDatesInYear(date.getFullYear(), sdM, sdD).includes(dateStr);
       if (sdM === 2 && sdD === 29) {
         const y = date.getFullYear();
         const isLeap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
@@ -561,9 +549,34 @@ export function lunarShortText(dateStr: string): string {
   return `${intercalation ? '윤' : ''}${month}.${day}`;
 }
 
-// 매년 반복(음력 기준) 알람용 — 특정 solarYear 안에서 그 음력 월/일에 해당하는 양력 날짜(YYYY-MM-DD)를 찾는다.
-// 음력 12월은 다음 양력 해로 넘어갈 수 있어 lunarYear를 solarYear, solarYear-1 순으로 시도한다.
+// 매월 반복 — 이 날 울리는가(판정 단일 진입점: getNextFireDate·달력·core 예약이 모두 이것만 쓴다).
+// 그 달에 N일이 없으면(31일→30일까지인 달, 29~31일→2월) 그 달의 마지막 날에 울린다(2026-11-29 사용자 결정, 세이람과 같음).
+// lastDay(매월 말일) 옵션은 그대로 — 매달 마지막 날.
+export function monthlyFiresOn(alarm: Pick<Alarm, 'sd' | 'lastDay'>, date: Date): boolean {
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  if (alarm.lastDay) return date.getDate() === last;
+  const sdDay = alarm.sd ? parseInt(alarm.sd.split('-')[2]) : 1;
+  return date.getDate() === Math.min(sdDay, last);
+}
+
+// 매년 반복(음력 기준) 알람용 — solarYear 안에서 그 음력 월/일에 해당하는 양력 날짜(YYYY-MM-DD)를 전부(0~2개) 이른 순으로.
+// 음력 12월 초는 한 양력 해에 두 번 올 수 있다(예: 음력 12/1 = 2024-01-11, 2024-12-31). 다음 해로 넘어가 0번인 해도 있다.
+// 하나만 돌려주면 1월분이 빠져 그해 1월에 안 울렸다(2026-11-29 관리 보고) — 판정은 이 함수의 includes로 한다.
 // 윤달(intercalation)은 무시하고 평달 기준으로만 계산한다.
+export function lunarToSolarDatesInYear(solarYear: number, lunarMonth: number, lunarDay: number): string[] {
+  const cal = new KoreanLunarCalendar();
+  const out: string[] = [];
+  for (const lunarYear of [solarYear - 1, solarYear]) {
+    if (cal.setLunarDate(lunarYear, lunarMonth, lunarDay, false)) {
+      const { year, month, day } = cal.getSolarCalendar();
+      if (year === solarYear) out.push(`${year}-${pad(month)}-${pad(day)}`);
+    }
+  }
+  return out.sort();
+}
+
+// 폼 미리보기 전용(useAlarmFormState) — 같은 음력 해(lunarYear = solarYear)를 먼저 본다(예전 그대로).
+// ⚠️ 울림 판정·다음 날짜 계산에는 쓰지 말 것 — 1월분을 빠뜨린다. 위 lunarToSolarDatesInYear의 includes를 쓴다.
 export function lunarToSolarInYear(solarYear: number, lunarMonth: number, lunarDay: number): string | null {
   const cal = new KoreanLunarCalendar();
   for (const lunarYear of [solarYear, solarYear - 1]) {
